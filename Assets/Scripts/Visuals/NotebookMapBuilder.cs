@@ -1,0 +1,924 @@
+using System.Collections.Generic;
+using UnityEngine;
+using TMPro;
+using ConquerorOfDimension.Managers;
+using ConquerorOfDimension.Simulation;
+
+namespace ConquerorOfDimension.Visuals
+{
+    public class NotebookMapBuilder : MonoBehaviour
+    {
+        public static NotebookMapBuilder Instance { get; private set; }
+
+        public const int GridWidth = 76;
+        public const int GridHeight = 46;
+        public const float TileSize = 0.17f;
+        public static readonly Vector2 MapOrigin = new Vector2(-GridWidth * TileSize * 0.5f, -GridHeight * TileSize * 0.5f);
+
+        public WorldGridMap GridMap { get; private set; }
+
+        private readonly Dictionary<string, GameObject> settlementVisuals = new Dictionary<string, GameObject>();
+        private GameObject placementGhostObj;
+        private SpriteRenderer placementGhostSr;
+        private LineRenderer placementGhostBorder;
+
+        public static void EnsureNotebookMap(GamePhaseManager owner)
+        {
+            if (owner == null) return;
+            if (Instance != null && Instance.GridMap != null) return;
+
+            HideLegacySceneObjects();
+            ConfigureNotebookCamera();
+
+            GameObject root = new GameObject("NotebookWorldMap");
+            NotebookMapBuilder builder = root.AddComponent<NotebookMapBuilder>();
+            Instance = builder;
+            builder.BuildAll(owner);
+        }
+
+        private static void HideLegacySceneObjects()
+        {
+            string[] legacyNames =
+            {
+                "maps", "background", "arkaplan2", "aaharita", "Canvas",
+                "ResourcePanel", "EndTurnButton", "Militarybutton",
+                "Social", "EconomyPanel", "MilitaryPanel", "SocialPanel", "TabButton"
+            };
+
+            for (int i = 0; i < legacyNames.Length; i++)
+            {
+                GameObject go = GameObject.Find(legacyNames[i]);
+                if (go != null) go.SetActive(false);
+            }
+        }
+
+        private static void ConfigureNotebookCamera()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return;
+
+            cam.backgroundColor = new Color(0.935f, 0.928f, 0.900f, 1f);
+            cam.orthographic = true;
+            cam.orthographicSize = 5.7f;
+            Vector3 pos = cam.transform.position;
+            cam.transform.position = new Vector3(0f, 0f, pos.z);
+        }
+
+        private void BuildAll(GamePhaseManager phaseManager)
+        {
+            GridMap = new WorldGridMap(GridWidth, GridHeight, TileSize, MapOrigin);
+
+            GenerateOrganicContinentsAndIsland();
+            SmoothCoastlineProtrusions();
+            CarveHorizontalAndVerticalRivers();
+            List<Region> regions = PartitionInto16Regions();
+            CleanupSmallFragmentsAndSlivers(16);
+            GridMap.BuildAdjacencyGraph();
+
+            BuildSeaAndCoastalHaloLayers();
+            BuildPixelRiverLayer();
+            BuildRegionMeshesAndBorders(regions);
+            BuildPlacementGhost();
+
+            phaseManager.allRegions.Clear();
+            phaseManager.allRegions.AddRange(regions);
+        }
+
+        private void GenerateOrganicContinentsAndIsland()
+        {
+            // Sol Kıta (~1.5x alan: x 3..33, y 3..42), Orta Ada (x 35..41, y 17..28), Sağ Kıta (~1.0x alan: x 44..69, y 7..38)
+            for (int y = 2; y < GridHeight - 2; y++)
+            {
+                for (int x = 2; x < GridWidth - 2; x++)
+                {
+                    float n = (Mathf.PerlinNoise(x * 0.14f + 5.1f, y * 0.14f + 2.9f) - 0.5f) * 0.38f;
+                    float detail = (Mathf.PerlinNoise(x * 0.28f + 11.4f, y * 0.28f + 7.2f) - 0.5f) * 0.18f;
+                    float noise = n + detail;
+
+                    // Batı Büyük Kıtası (~1.5x boyut, girinti çıkıntılı yarımadalar)
+                    float wMain = EllipseDist(x, y, 17.5f, 22.5f, 13.5f, 17.5f);
+                    float wNorth = EllipseDist(x, y, 22.5f, 34.5f, 9.2f, 6.8f);
+                    float wMidPen = EllipseDist(x, y, 24.5f, 23.0f, 8.2f, 5.2f);
+                    float wSouth = EllipseDist(x, y, 19.5f, 10.0f, 10.5f, 7.2f);
+                    float wWestBay = EllipseDist(x, y, 6.5f, 23.0f, 4.5f, 4.0f);
+                    bool inWest = Mathf.Min(Mathf.Min(wMain, wNorth), Mathf.Min(wMidPen, wSouth)) + noise < 1.0f;
+                    if (wWestBay < 0.72f) inWest = false;
+
+                    // Doğu Kıtası (Batı'nın yaklaşık 2/3 alanı -> Batı 1.5x büyük!)
+                    float eMain = EllipseDist(x, y, 57.0f, 22.5f, 9.8f, 14.5f);
+                    float eNorth = EllipseDist(x, y, 55.0f, 33.5f, 8.8f, 5.5f);
+                    float eSouth = EllipseDist(x, y, 58.0f, 11.0f, 9.2f, 5.5f);
+                    bool inEast = Mathf.Min(eMain, Mathf.Min(eNorth, eSouth)) + noise < 1.0f;
+
+                    // Ortadaki 1 Ada
+                    float isl = EllipseDist(x, y, 38.0f, 22.5f, 3.3f, 5.2f);
+                    bool inIsland = isl + noise * 0.7f < 1.0f;
+
+                    if (inWest || inEast || inIsland)
+                    {
+                        GridMap.SetTerrain(x, y, TileTerrain.Land);
+                    }
+                }
+            }
+
+            // Deniz kanallarını net koru
+            for (int y = 0; y < GridHeight; y++)
+            {
+                for (int x = 33; x <= 34; x++) GridMap.SetTerrain(x, y, TileTerrain.Ocean);
+                for (int x = 42; x <= 43; x++) GridMap.SetTerrain(x, y, TileTerrain.Ocean);
+            }
+        }
+
+        private void SmoothCoastlineProtrusions()
+        {
+            // 1x1 veya 1x2 ince kıyı çıkıntılarını temizle
+            for (int pass = 0; pass < 3; pass++)
+            {
+                List<Vector2Int> toOcean = new List<Vector2Int>();
+                for (int y = 1; y < GridHeight - 1; y++)
+                {
+                    for (int x = 1; x < GridWidth - 1; x++)
+                    {
+                        if (GridMap.GetTerrain(x, y) != TileTerrain.Land) continue;
+                        int landNeighbors = CountOrthogonalTerrain(x, y, TileTerrain.Land);
+                        if (landNeighbors <= 1) toOcean.Add(new Vector2Int(x, y));
+                    }
+                }
+                for (int i = 0; i < toOcean.Count; i++)
+                {
+                    GridMap.SetTerrain(toOcean[i].x, toOcean[i].y, TileTerrain.Ocean);
+                }
+            }
+        }
+
+        private int CountOrthogonalTerrain(int x, int y, TileTerrain t)
+        {
+            int c = 0;
+            if (GridMap.GetTerrain(x + 1, y) == t) c++;
+            if (GridMap.GetTerrain(x - 1, y) == t) c++;
+            if (GridMap.GetTerrain(x, y + 1) == t) c++;
+            if (GridMap.GetTerrain(x, y - 1) == t) c++;
+            return c;
+        }
+
+        private static float EllipseDist(float x, float y, float cx, float cy, float rx, float ry)
+        {
+            float dx = (x - cx) / rx;
+            float dy = (y - cy) / ry;
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+
+        private void CarveHorizontalAndVerticalRivers()
+        {
+            // 1. Batı Kıtasında YATAY kıvrımlı nehir (soldan sağa denize akar, y ~ 22)
+            int ry = 22;
+            for (int x = 4; x <= 32; x++)
+            {
+                if (GridMap.GetTerrain(x, ry) == TileTerrain.Land)
+                {
+                    GridMap.SetTerrain(x, ry, TileTerrain.River);
+                }
+
+                int nextRy = ry;
+                if (x % 5 == 0) nextRy += (x < 18 ? 1 : -1);
+                else if (x % 7 == 0) nextRy -= 1;
+                nextRy = Mathf.Clamp(nextRy, 18, 26);
+
+                if (nextRy != ry)
+                {
+                    if (GridMap.GetTerrain(x, nextRy) == TileTerrain.Land)
+                        GridMap.SetTerrain(x, nextRy, TileTerrain.River);
+                    ry = nextRy;
+                }
+            }
+
+            // 2. Doğu Kıtasında DİKEY kıvrımlı nehir (yukarıdan aşağı denize akar, x ~ 57)
+            int rx = 57;
+            for (int y = 40; y >= 5; y--)
+            {
+                if (GridMap.GetTerrain(rx, y) == TileTerrain.Land)
+                {
+                    GridMap.SetTerrain(rx, y, TileTerrain.River);
+                }
+
+                int nextRx = rx;
+                if (y % 4 == 0) nextRx += (y > 22 ? -1 : 1);
+                else if (y % 6 == 0) nextRx += 1;
+                nextRx = Mathf.Clamp(nextRx, 53, 61);
+
+                if (nextRx != rx)
+                {
+                    if (GridMap.GetTerrain(nextRx, y) == TileTerrain.Land)
+                        GridMap.SetTerrain(nextRx, y, TileTerrain.River);
+                    rx = nextRx;
+                }
+            }
+        }
+
+        private List<Region> PartitionInto16Regions()
+        {
+            // 8 Batı (4 yatay nehrin üstünde, 4 altında) + 1 Merkez Ada + 7 Doğu (dikey nehrin iki yanında) = 16 Bölge
+            Vector2[] westSeeds =
+            {
+                new Vector2(11f, 34f), // R1: Kuzeybatı
+                new Vector2(23f, 35f), // R2: Kuzeydoğu
+                new Vector2(12f, 27f), // R3: Yatay nehrin üst-batısı
+                new Vector2(24f, 26f), // R4: Yatay nehrin üst-doğusu
+                new Vector2(12f, 16f), // R5: Yatay nehrin alt-batısı
+                new Vector2(23f, 16f), // R6: Yatay nehrin alt-doğusu
+                new Vector2(14f, 8f),  // R7: Güneybatı
+                new Vector2(23f, 9f)   // R8: Güneydoğu
+            };
+
+            Vector2[] eastSeeds =
+            {
+                new Vector2(51f, 32f), // R10: Doğu kıtasının kuzeybatısı
+                new Vector2(62f, 33f), // R11: Kuzeydoğu
+                new Vector2(50f, 22f), // R12: Dikey nehrin batı ortası
+                new Vector2(63f, 24f), // R13: Dikey nehrin doğu ortası
+                new Vector2(51f, 12f), // R14: Dikey nehrin güneybatısı
+                new Vector2(62f, 15f), // R15: Güneydoğu üst
+                new Vector2(59f, 8f)   // R16: Güney uç
+            };
+
+            for (int y = 0; y < GridHeight; y++)
+            {
+                for (int x = 0; x < GridWidth; x++)
+                {
+                    if (GridMap.GetTerrain(x, y) != TileTerrain.Land) continue;
+
+                    float warp = (Mathf.PerlinNoise(x * 0.16f + 3.1f, y * 0.16f + 8.7f) - 0.5f) * 2.2f;
+
+                    if (x <= 33)
+                    {
+                        int best = PickNearestSeed(x, y, westSeeds, warp);
+                        GridMap.SetRegionIndex(x, y, best); // 0..7
+                    }
+                    else if (x >= 35 && x <= 41)
+                    {
+                        GridMap.SetRegionIndex(x, y, 8); // 8 = Merkez Ada
+                    }
+                    else if (x >= 44)
+                    {
+                        int best = PickNearestSeed(x, y, eastSeeds, warp);
+                        GridMap.SetRegionIndex(x, y, 9 + best); // 9..15
+                    }
+                }
+            }
+
+            string[] names =
+            {
+                "Northreach", "Highcrest", "Westvale", "Riverwatch",
+                "Ashford", "Ironbay", "Oakhaven", "Southmarch",
+                "Central Isle",
+                "Frostpeak", "Dawncliff", "Stonebrook", "Midplain",
+                "Westport", "Greenmarsh", "Duskshore"
+            };
+
+            List<Region> regions = new List<Region>(16);
+            for (int idx = 0; idx < 16; idx++)
+            {
+                GameObject go = new GameObject($"Region_{idx + 1}");
+                go.transform.SetParent(transform, false);
+
+                Region r = go.AddComponent<Region>();
+                r.regionId = $"R{idx + 1}";
+                r.regionName = names[idx];
+                r.regionIndex = idx;
+                GridMap.RegisterRegion(idx, r);
+                regions.Add(r);
+            }
+
+            return regions;
+        }
+
+        private void CleanupSmallFragmentsAndSlivers(int regionCount)
+        {
+            // 1. Önce 3 tarafı başka bölgeyle sarılı tekil çıkıntıları yumuşat
+            int[] dx = { 1, -1, 0, 0 };
+            int[] dy = { 0, 0, 1, -1 };
+
+            for (int pass = 0; pass < 3; pass++)
+            {
+                List<(int x, int y, int newReg)> changes = new List<(int, int, int)>();
+                for (int y = 1; y < GridHeight - 1; y++)
+                {
+                    for (int x = 1; x < GridWidth - 1; x++)
+                    {
+                        int reg = GridMap.GetRegionIndex(x, y);
+                        if (reg < 0) continue;
+
+                        int sameCount = 0;
+                        Dictionary<int, int> neighborCounts = null;
+                        for (int d = 0; d < 4; d++)
+                        {
+                            int nReg = GridMap.GetRegionIndex(x + dx[d], y + dy[d]);
+                            if (nReg == reg) sameCount++;
+                            else if (nReg >= 0)
+                            {
+                                if (neighborCounts == null) neighborCounts = new Dictionary<int, int>();
+                                neighborCounts[nReg] = neighborCounts.ContainsKey(nReg) ? neighborCounts[nReg] + 1 : 1;
+                            }
+                        }
+
+                        if (sameCount <= 1 && neighborCounts != null)
+                        {
+                            int bestReg = -1;
+                            int bestCnt = 0;
+                            foreach (var kvp in neighborCounts)
+                            {
+                                if (kvp.Value > bestCnt) { bestCnt = kvp.Value; bestReg = kvp.Key; }
+                            }
+                            if (bestReg >= 0 && bestCnt >= 2)
+                            {
+                                changes.Add((x, y, bestReg));
+                            }
+                        }
+                    }
+                }
+
+                for (int i = 0; i < changes.Count; i++)
+                {
+                    GridMap.SetRegionIndex(changes[i].x, changes[i].y, changes[i].newReg);
+                }
+            }
+
+            // 2. Minimum 3x2 (veya 2x3) blok içermeyen kopuk alt-parçaları komşu bölgeye devret (veya denize kat)
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool[,] visited = new bool[GridWidth, GridHeight];
+
+                for (int y = 0; y < GridHeight; y++)
+                {
+                    for (int x = 0; x < GridWidth; x++)
+                    {
+                        int reg = GridMap.GetRegionIndex(x, y);
+                        if (reg < 0 || visited[x, y]) continue;
+
+                        List<Vector2Int> component = new List<Vector2Int>();
+                        Queue<Vector2Int> q = new Queue<Vector2Int>();
+                        q.Enqueue(new Vector2Int(x, y));
+                        visited[x, y] = true;
+
+                        while (q.Count > 0)
+                        {
+                            Vector2Int cur = q.Dequeue();
+                            component.Add(cur);
+                            for (int d = 0; d < 4; d++)
+                            {
+                                int nx = cur.x + dx[d];
+                                int ny = cur.y + dy[d];
+                                if (!GridMap.InBounds(nx, ny) || visited[nx, ny]) continue;
+                                if (GridMap.GetRegionIndex(nx, ny) == reg)
+                                {
+                                    visited[nx, ny] = true;
+                                    q.Enqueue(new Vector2Int(nx, ny));
+                                }
+                            }
+                        }
+
+                        if (!ComponentHasAtLeast3x2Block(component, reg))
+                        {
+                            int neighborReg = FindDominantNeighborRegion(component, reg);
+                            for (int i = 0; i < component.Count; i++)
+                            {
+                                if (neighborReg >= 0)
+                                {
+                                    GridMap.SetRegionIndex(component[i].x, component[i].y, neighborReg);
+                                }
+                                else
+                                {
+                                    GridMap.SetRegionIndex(component[i].x, component[i].y, -1);
+                                    GridMap.SetTerrain(component[i].x, component[i].y, TileTerrain.Ocean);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private bool ComponentHasAtLeast3x2Block(List<Vector2Int> component, int reg)
+        {
+            if (component.Count < 6) return false;
+
+            for (int i = 0; i < component.Count; i++)
+            {
+                int bx = component[i].x;
+                int by = component[i].y;
+
+                // 3x2 blok var mı?
+                if (IsRectOfRegion(bx, by, 3, 2, reg) || IsRectOfRegion(bx, by, 2, 3, reg))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool IsRectOfRegion(int ox, int oy, int w, int h, int reg)
+        {
+            for (int dy = 0; dy < h; dy++)
+            {
+                for (int dx = 0; dx < w; dx++)
+                {
+                    if (GridMap.GetRegionIndex(ox + dx, oy + dy) != reg) return false;
+                }
+            }
+            return true;
+        }
+
+        private int FindDominantNeighborRegion(List<Vector2Int> component, int selfReg)
+        {
+            int[] dx = { 1, -1, 0, 0 };
+            int[] dy = { 0, 0, 1, -1 };
+            Dictionary<int, int> counts = new Dictionary<int, int>();
+
+            for (int i = 0; i < component.Count; i++)
+            {
+                for (int d = 0; d < 4; d++)
+                {
+                    int nr = GridMap.GetRegionIndex(component[i].x + dx[d], component[i].y + dy[d]);
+                    if (nr >= 0 && nr != selfReg)
+                    {
+                        counts[nr] = counts.ContainsKey(nr) ? counts[nr] + 1 : 1;
+                    }
+                }
+            }
+
+            int best = -1;
+            int bestCount = 0;
+            foreach (var kvp in counts)
+            {
+                if (kvp.Value > bestCount) { bestCount = kvp.Value; best = kvp.Key; }
+            }
+            return best;
+        }
+
+        private static int PickNearestSeed(int x, int y, Vector2[] seeds, float warp)
+        {
+            int bestIdx = 0;
+            float bestDist = float.MaxValue;
+            for (int i = 0; i < seeds.Length; i++)
+            {
+                float d = Vector2.Distance(new Vector2(x, y), seeds[i]) + (i % 2 == 0 ? warp : -warp);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    bestIdx = i;
+                }
+            }
+            return bestIdx;
+        }
+
+        private void BuildSeaAndCoastalHaloLayers()
+        {
+            // 1. Derin Deniz + Tüm Ekran Kareli Izgarası (Referans görseldeki gibi)
+            GameObject oceanGo = new GameObject("DeepSeaGridBackground");
+            oceanGo.transform.SetParent(transform, false);
+            oceanGo.transform.position = new Vector3(0f, 0f, 5f);
+
+            MeshFilter mf = oceanGo.AddComponent<MeshFilter>();
+            MeshRenderer mr = oceanGo.AddComponent<MeshRenderer>();
+
+            // Harita gridiyle birebir hizalanmış geniş okyanus zemini
+            int pad = 28;
+            float x0 = MapOrigin.x - pad * TileSize;
+            float y0 = MapOrigin.y - pad * TileSize;
+            float x1 = MapOrigin.x + (GridWidth + pad) * TileSize;
+            float y1 = MapOrigin.y + (GridHeight + pad) * TileSize;
+            float uCount = GridWidth + pad * 2;
+            float vCount = GridHeight + pad * 2;
+
+            Mesh mesh = new Mesh();
+            mesh.vertices = new[] { new Vector3(x0, y0, 0f), new Vector3(x1, y0, 0f), new Vector3(x1, y1, 0f), new Vector3(x0, y1, 0f) };
+            mesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            mesh.uv = new[] { new Vector2(0f, 0f), new Vector2(uCount, 0f), new Vector2(uCount, vCount), new Vector2(0f, vCount) };
+            mesh.RecalculateNormals();
+            mf.sharedMesh = mesh;
+
+            Material deepMat = new Material(Shader.Find("Unlit/Texture") ?? Shader.Find("Sprites/Default"));
+            deepMat.mainTexture = NotebookTextureGenerator.GetDeepSeaTexture();
+            mr.sharedMaterial = deepMat;
+            mr.sortingOrder = -20;
+
+            // 2. Kıyı Sığ Su Halesi (Karaya <= 2 kare mesafedeki deniz kareleri açık mavi)
+            GameObject haloGo = new GameObject("ShallowCoastHalo");
+            haloGo.transform.SetParent(transform, false);
+
+            MeshFilter hmf = haloGo.AddComponent<MeshFilter>();
+            MeshRenderer hmr = haloGo.AddComponent<MeshRenderer>();
+            List<Vector3> verts = new List<Vector3>();
+            List<Vector2> uvs = new List<Vector2>();
+            List<int> tris = new List<int>();
+
+            for (int y = 0; y < GridHeight; y++)
+            {
+                for (int x = 0; x < GridWidth; x++)
+                {
+                    if (GridMap.GetTerrain(x, y) != TileTerrain.Ocean) continue;
+                    if (IsNearLand(x, y, 2))
+                    {
+                        AddTileAlignedQuad(verts, uvs, tris, x, y, 0f, 2f);
+                    }
+                }
+            }
+
+            Mesh haloMesh = new Mesh();
+            haloMesh.vertices = verts.ToArray();
+            haloMesh.uv = uvs.ToArray();
+            haloMesh.triangles = tris.ToArray();
+            haloMesh.RecalculateNormals();
+            hmf.sharedMesh = haloMesh;
+
+            Material shallowMat = new Material(Shader.Find("Unlit/Texture") ?? Shader.Find("Sprites/Default"));
+            shallowMat.mainTexture = NotebookTextureGenerator.GetShallowSeaTexture();
+            hmr.sharedMaterial = shallowMat;
+            hmr.sortingOrder = -10;
+        }
+
+        private bool IsNearLand(int gx, int gy, int radius)
+        {
+            for (int dy = -radius; dy <= radius; dy++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    if (dx * dx + dy * dy > radius * radius + 1) continue;
+                    if (GridMap.GetTerrain(gx + dx, gy + dy) == TileTerrain.Land) return true;
+                }
+            }
+            return false;
+        }
+
+        private void BuildPixelRiverLayer()
+        {
+            GameObject riverGo = new GameObject("PixelRivers");
+            riverGo.transform.SetParent(transform, false);
+
+            MeshFilter mf = riverGo.AddComponent<MeshFilter>();
+            MeshRenderer mr = riverGo.AddComponent<MeshRenderer>();
+
+            List<Vector3> verts = new List<Vector3>();
+            List<Vector2> uvs = new List<Vector2>();
+            List<int> tris = new List<int>();
+
+            for (int y = 0; y < GridHeight; y++)
+            {
+                for (int x = 0; x < GridWidth; x++)
+                {
+                    if (GridMap.GetTerrain(x, y) != TileTerrain.River) continue;
+                    AddTileAlignedQuad(verts, uvs, tris, x, y, 0f, -0.02f);
+                }
+            }
+
+            Mesh m = new Mesh();
+            m.vertices = verts.ToArray();
+            m.uv = uvs.ToArray();
+            m.triangles = tris.ToArray();
+            m.RecalculateNormals();
+            mf.sharedMesh = m;
+
+            Material mat = new Material(Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Texture"));
+            mat.mainTexture = NotebookTextureGenerator.GetCrayonRiverTexture();
+            mr.sharedMaterial = mat;
+            mr.sortingOrder = 1;
+        }
+
+        private void BuildRegionMeshesAndBorders(List<Region> regions)
+        {
+            Shader paperShader = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Texture");
+            Texture2D paperTex = NotebookTextureGenerator.GetNotebookPaperTexture();
+            Shader lineShader = Shader.Find("Sprites/Default");
+
+            for (int idx = 0; idx < regions.Count; idx++)
+            {
+                Region reg = regions[idx];
+                List<Vector2Int> cells = new List<Vector2Int>();
+
+                for (int y = 0; y < GridHeight; y++)
+                {
+                    for (int x = 0; x < GridWidth; x++)
+                    {
+                        if (GridMap.GetRegionIndex(x, y) == idx)
+                        {
+                            cells.Add(new Vector2Int(x, y));
+                        }
+                    }
+                }
+
+                if (cells.Count == 0) continue;
+
+                MeshFilter mf = reg.gameObject.AddComponent<MeshFilter>();
+                MeshRenderer mr = reg.gameObject.AddComponent<MeshRenderer>();
+                List<Vector3> verts = new List<Vector3>();
+                List<Vector2> uvs = new List<Vector2>();
+                List<int> tris = new List<int>();
+                Vector2 centroid = Vector2.zero;
+
+                for (int i = 0; i < cells.Count; i++)
+                {
+                    Vector2Int c = cells[i];
+                    AddTileAlignedQuad(verts, uvs, tris, c.x, c.y, 0f, 0f);
+                    Vector3 center = GridMap.GridCellCenterToWorld(c.x, c.y);
+                    centroid += new Vector2(center.x, center.y);
+                }
+                centroid /= cells.Count;
+
+                Mesh landMesh = new Mesh();
+                landMesh.vertices = verts.ToArray();
+                landMesh.uv = uvs.ToArray();
+                landMesh.triangles = tris.ToArray();
+                landMesh.RecalculateNormals();
+                mf.sharedMesh = landMesh;
+
+                Material landMat = new Material(paperShader);
+                landMat.mainTexture = paperTex;
+                landMat.color = Color.white;
+                mr.sharedMaterial = landMat;
+                mr.sortingOrder = 0;
+
+                List<List<Vector2>> loops = TraceRegionPerimeterLoops(idx, inset: 0.018f);
+                List<LineRenderer> borderRenderers = new List<LineRenderer>();
+
+                for (int l = 0; l < loops.Count; l++)
+                {
+                    List<Vector2> loop = loops[l];
+                    if (loop.Count < 3) continue;
+
+                    GameObject borderGo = new GameObject($"Border_{l}");
+                    borderGo.transform.SetParent(reg.transform, false);
+
+                    LineRenderer lr = borderGo.AddComponent<LineRenderer>();
+                    lr.useWorldSpace = true;
+                    lr.loop = true;
+                    lr.positionCount = loop.Count;
+                    lr.startWidth = 0.032f;
+                    lr.endWidth = 0.032f;
+                    lr.numCornerVertices = 1;
+                    lr.sortingOrder = 4;
+                    lr.material = new Material(lineShader);
+                    Color ink = new Color(0.13f, 0.13f, 0.14f, 1f);
+                    lr.startColor = ink;
+                    lr.endColor = ink;
+
+                    for (int p = 0; p < loop.Count; p++)
+                    {
+                        lr.SetPosition(p, new Vector3(loop[p].x, loop[p].y, -0.05f));
+                    }
+                    borderRenderers.Add(lr);
+                }
+
+                GameObject labelGo = new GameObject("MapLabel");
+                labelGo.transform.SetParent(reg.transform, false);
+                labelGo.transform.position = new Vector3(centroid.x, centroid.y, -0.1f);
+
+                TextMeshPro tmp = labelGo.AddComponent<TextMeshPro>();
+                tmp.fontSize = idx == 8 ? 1.25f : 1.45f;
+                tmp.alignment = TextAlignmentOptions.Center;
+                tmp.color = new Color(0.15f, 0.15f, 0.17f, 0.88f);
+                tmp.enableWordWrapping = true;
+                tmp.rectTransform.sizeDelta = new Vector2(1.4f, 0.85f);
+                tmp.sortingOrder = 5;
+
+                reg.BindBorderVisuals(mr, borderRenderers, tmp);
+            }
+        }
+
+        private void AddTileAlignedQuad(List<Vector3> verts, List<Vector2> uvs, List<int> tris, int gx, int gy, float inset, float z)
+        {
+            float x0 = MapOrigin.x + gx * TileSize + inset;
+            float y0 = MapOrigin.y + gy * TileSize + inset;
+            float x1 = MapOrigin.x + (gx + 1) * TileSize - inset;
+            float y1 = MapOrigin.y + (gy + 1) * TileSize - inset;
+
+            int vStart = verts.Count;
+            verts.Add(new Vector3(x0, y0, z));
+            verts.Add(new Vector3(x1, y0, z));
+            verts.Add(new Vector3(x1, y1, z));
+            verts.Add(new Vector3(x0, y1, z));
+
+            // 1x1 UV = 1 harita karesi (bütün kareler birebir örtüşür!)
+            uvs.Add(new Vector2(gx, gy));
+            uvs.Add(new Vector2(gx + 1, gy));
+            uvs.Add(new Vector2(gx + 1, gy + 1));
+            uvs.Add(new Vector2(gx, gy + 1));
+
+            tris.Add(vStart + 0);
+            tris.Add(vStart + 2);
+            tris.Add(vStart + 1);
+            tris.Add(vStart + 0);
+            tris.Add(vStart + 3);
+            tris.Add(vStart + 2);
+        }
+
+        private List<List<Vector2>> TraceRegionPerimeterLoops(int regionIdx, float inset)
+        {
+            Dictionary<Vector2Int, List<Vector2Int>> outgoing = new Dictionary<Vector2Int, List<Vector2Int>>();
+
+            for (int y = 0; y < GridHeight; y++)
+            {
+                for (int x = 0; x < GridWidth; x++)
+                {
+                    if (GridMap.GetRegionIndex(x, y) != regionIdx) continue;
+
+                    if (GridMap.GetRegionIndex(x, y - 1) != regionIdx) AddEdge(outgoing, new Vector2Int(x, y), new Vector2Int(x + 1, y));
+                    if (GridMap.GetRegionIndex(x + 1, y) != regionIdx) AddEdge(outgoing, new Vector2Int(x + 1, y), new Vector2Int(x + 1, y + 1));
+                    if (GridMap.GetRegionIndex(x, y + 1) != regionIdx) AddEdge(outgoing, new Vector2Int(x + 1, y + 1), new Vector2Int(x, y + 1));
+                    if (GridMap.GetRegionIndex(x - 1, y) != regionIdx) AddEdge(outgoing, new Vector2Int(x, y + 1), new Vector2Int(x, y));
+                }
+            }
+
+            List<List<Vector2>> loops = new List<List<Vector2>>();
+            while (outgoing.Count > 0)
+            {
+                Vector2Int start = default;
+                foreach (var k in outgoing.Keys) { start = k; break; }
+
+                List<Vector2Int> gridLoop = new List<Vector2Int>();
+                Vector2Int curr = start;
+                int safety = 0;
+
+                while (safety < 3000)
+                {
+                    safety++;
+                    gridLoop.Add(curr);
+                    if (!outgoing.TryGetValue(curr, out List<Vector2Int> nexts) || nexts.Count == 0) break;
+
+                    Vector2Int next = nexts[0];
+                    nexts.RemoveAt(0);
+                    if (nexts.Count == 0) outgoing.Remove(curr);
+
+                    if (next == start) break;
+                    curr = next;
+                }
+
+                List<Vector2> worldLoop = new List<Vector2>();
+                int count = gridLoop.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    Vector2Int prev = gridLoop[(i - 1 + count) % count];
+                    Vector2Int pt = gridLoop[i];
+                    Vector2Int next = gridLoop[(i + 1) % count];
+
+                    Vector2Int d1 = pt - prev;
+                    Vector2Int d2 = next - pt;
+                    if (d1.x * d2.y - d1.y * d2.x == 0) continue;
+
+                    Vector2 n1 = new Vector2(-d1.y, d1.x).normalized;
+                    Vector2 n2 = new Vector2(-d2.y, d2.x).normalized;
+                    Vector2 offset = (n1 + n2).normalized * inset;
+
+                    Vector2 wp = new Vector2(MapOrigin.x + pt.x * TileSize, MapOrigin.y + pt.y * TileSize) + offset;
+                    worldLoop.Add(wp);
+                }
+
+                if (worldLoop.Count >= 3) loops.Add(worldLoop);
+            }
+
+            return loops;
+        }
+
+        private static void AddEdge(Dictionary<Vector2Int, List<Vector2Int>> map, Vector2Int a, Vector2Int b)
+        {
+            if (!map.TryGetValue(a, out List<Vector2Int> list))
+            {
+                list = new List<Vector2Int>();
+                map[a] = list;
+            }
+            list.Add(b);
+        }
+
+        private void BuildPlacementGhost()
+        {
+            placementGhostObj = new GameObject("PlacementGhost");
+            placementGhostObj.transform.SetParent(transform, false);
+
+            placementGhostSr = placementGhostObj.AddComponent<SpriteRenderer>();
+            placementGhostSr.sprite = NotebookTextureGenerator.GetWhiteSquareSprite();
+            placementGhostSr.sortingOrder = 50;
+
+            placementGhostBorder = placementGhostObj.AddComponent<LineRenderer>();
+            placementGhostBorder.useWorldSpace = false;
+            placementGhostBorder.loop = true;
+            placementGhostBorder.positionCount = 4;
+            placementGhostBorder.startWidth = 0.03f;
+            placementGhostBorder.endWidth = 0.03f;
+            placementGhostBorder.sortingOrder = 51;
+            placementGhostBorder.material = new Material(Shader.Find("Sprites/Default"));
+
+            placementGhostObj.SetActive(false);
+        }
+
+        public void ShowPlacementGhost(int gx, int gy, int w, int h, bool isValid)
+        {
+            if (placementGhostObj == null) return;
+
+            placementGhostObj.SetActive(true);
+            placementGhostObj.transform.position = GridMap.GridFootprintCenterToWorld(gx, gy, w, h) + new Vector3(0f, 0f, -0.5f);
+            placementGhostObj.transform.localScale = new Vector3(w * TileSize, h * TileSize, 1f);
+
+            placementGhostSr.color = isValid
+                ? new Color(0.18f, 0.68f, 0.32f, 0.55f)
+                : new Color(0.80f, 0.18f, 0.18f, 0.55f);
+
+            Color borderCol = isValid ? new Color(0.08f, 0.45f, 0.16f, 1f) : new Color(0.60f, 0.10f, 0.10f, 1f);
+            placementGhostBorder.startColor = borderCol;
+            placementGhostBorder.endColor = borderCol;
+
+            placementGhostBorder.SetPosition(0, new Vector3(-0.5f, -0.5f, -0.02f));
+            placementGhostBorder.SetPosition(1, new Vector3(0.5f, -0.5f, -0.02f));
+            placementGhostBorder.SetPosition(2, new Vector3(0.5f, 0.5f, -0.02f));
+            placementGhostBorder.SetPosition(3, new Vector3(-0.5f, 0.5f, -0.02f));
+        }
+
+        public void HidePlacementGhost()
+        {
+            if (placementGhostObj != null) placementGhostObj.SetActive(false);
+        }
+
+        public void CreateOrUpdateSettlementVisual(SettlementInstance settlement, Color ownerColor)
+        {
+            if (settlement == null || settlement.definition == null) return;
+
+            if (!settlementVisuals.TryGetValue(settlement.settlementId, out GameObject go) || go == null)
+            {
+                go = new GameObject($"Settlement_{settlement.settlementId}");
+                go.transform.SetParent(transform, false);
+                settlementVisuals[settlement.settlementId] = go;
+
+                GameObject bodyGo = new GameObject("Body");
+                bodyGo.transform.SetParent(go.transform, false);
+                SpriteRenderer sr = bodyGo.AddComponent<SpriteRenderer>();
+                sr.sprite = NotebookTextureGenerator.GetWhiteSquareSprite();
+                sr.sortingOrder = 7;
+
+                LineRenderer lr = go.AddComponent<LineRenderer>();
+                lr.useWorldSpace = false;
+                lr.loop = true;
+                lr.positionCount = 4;
+                lr.startWidth = 0.028f;
+                lr.endWidth = 0.028f;
+                lr.sortingOrder = 8;
+                lr.material = new Material(Shader.Find("Sprites/Default"));
+
+                float hw = settlement.width * TileSize * 0.5f;
+                float hh = settlement.height * TileSize * 0.5f;
+                lr.SetPosition(0, new Vector3(-hw, -hh, -0.02f));
+                lr.SetPosition(1, new Vector3(hw, -hh, -0.02f));
+                lr.SetPosition(2, new Vector3(hw, hh, -0.02f));
+                lr.SetPosition(3, new Vector3(-hw, hh, -0.02f));
+
+                GameObject txtGo = new GameObject("Label");
+                txtGo.transform.SetParent(go.transform, false);
+                txtGo.transform.localPosition = new Vector3(0f, 0f, -0.05f);
+
+                TextMeshPro tmp = txtGo.AddComponent<TextMeshPro>();
+                tmp.fontSize = 1.05f;
+                tmp.alignment = TextAlignmentOptions.Center;
+                tmp.color = Color.white;
+                tmp.fontStyle = FontStyles.Bold;
+                tmp.rectTransform.sizeDelta = new Vector2(settlement.width * TileSize * 1.15f, settlement.height * TileSize * 1.1f);
+                tmp.sortingOrder = 9;
+            }
+
+            Vector3 center = GridMap.GridFootprintCenterToWorld(settlement.originX, settlement.originY, settlement.width, settlement.height);
+            go.transform.position = new Vector3(center.x, center.y, -0.25f);
+
+            Transform bodyTf = go.transform.Find("Body");
+            if (bodyTf != null)
+            {
+                bodyTf.localScale = new Vector3(settlement.width * TileSize * 0.94f, settlement.height * TileSize * 0.94f, 1f);
+                SpriteRenderer bodySr = bodyTf.GetComponent<SpriteRenderer>();
+                if (bodySr != null)
+                {
+                    bodySr.color = Color.Lerp(new Color(0.16f, 0.16f, 0.18f, 0.95f), ownerColor, 0.30f);
+                }
+            }
+
+            LineRenderer borderLr = go.GetComponent<LineRenderer>();
+            borderLr.startColor = ownerColor;
+            borderLr.endColor = ownerColor;
+
+            TextMeshPro label = go.GetComponentInChildren<TextMeshPro>();
+            if (label != null)
+            {
+                string shortName = GetShortSettlementCode(settlement.definition.settlementType);
+                label.text = $"{shortName}\n<size=72%>{settlement.UsedBuildingSlots}/{settlement.MaxBuildingSlots}</size>";
+            }
+        }
+
+        private static string GetShortSettlementCode(SettlementType type)
+        {
+            switch (type)
+            {
+                case SettlementType.Capital: return "CAP";
+                case SettlementType.Village: return "VIL";
+                case SettlementType.Town: return "TWN";
+                case SettlementType.City: return "CTY";
+                case SettlementType.Fortress: return "FRT";
+                case SettlementType.Harbor: return "HRB";
+                default: return "SET";
+            }
+        }
+    }
+}

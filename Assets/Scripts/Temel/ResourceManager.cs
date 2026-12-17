@@ -1,20 +1,25 @@
 using UnityEngine;
-using TMPro; // TextMeshPro kullanımı için
+using TMPro;
+using ConquerorOfDimension;
+using ConquerorOfDimension.Managers;
+using ConquerorOfDimension.Simulation;
 
 public class ResourceManager : MonoBehaviour
 {
     public static ResourceManager Instance;
 
-    [Header("Kaynaklar")]
-    public int wood = 100;
-    public int food = 100;
-    public int stone = 50;
+    [Header("Kaynaklar (Aktif Yerel Oyuncu Görünümü)")]
+    public int wood = 300;
+    public int food = 300;
+    public int stone = 150;
     public int iron = 0;
     public int gold = 50;
 
     [Header("Nüfus ve Tüketim")]
     public int totalWorkers = 0;
     public int totalSoldiers = 0;
+    public int workerFoodPerDay = 5;
+    public int soldierFoodPerDay = 3;
 
     [Header("UI Metin Referansları")]
     [SerializeField] private TMP_Text woodText;
@@ -29,10 +34,38 @@ public class ResourceManager : MonoBehaviour
     {
         if (Instance == null) Instance = this;
         else Destroy(gameObject);
+
+        if (RoomSettings.Instance != null)
+        {
+            ResourceBundle start = RoomSettings.Instance.startingResources;
+            wood = start.wood;
+            food = start.food;
+            stone = start.stone;
+            iron = start.iron;
+            gold = start.gold;
+            workerFoodPerDay = RoomSettings.Instance.workerFoodPerDay;
+            soldierFoodPerDay = RoomSettings.Instance.soldierFoodPerDay;
+        }
     }
 
     private void Start()
     {
+        UpdateResourceUI();
+    }
+
+    public void SyncFromPlayerState(PlayerState state, int dayNumber)
+    {
+        if (state == null) return;
+
+        wood = state.resources.wood;
+        food = state.resources.food;
+        stone = state.resources.stone;
+        iron = state.resources.iron;
+        gold = state.resources.gold;
+        totalWorkers = state.GetUsedWorkers();
+        totalSoldiers = state.GetTotalSoldierCount();
+        currentDay = dayNumber;
+
         UpdateResourceUI();
     }
 
@@ -45,12 +78,17 @@ public class ResourceManager : MonoBehaviour
         if (goldText) goldText.text = $"Altın: {gold}";
     }
 
-    // "Günü Bitir" butonuna basıldığında tetiklenecek fonksiyon
+    // "Hazır / Günü Bitir" butonuna basıldığında tetiklenecek fonksiyon
     public void OnEndTurnButtonPressed()
     {
-        // Tüketim Hesabı: Her işçi ve asker günlük 10 yemek yer
-        int totalFoodConsumption = (totalWorkers * 10) + (totalSoldiers * 10);
-        
+        if (GamePhaseManager.Instance != null)
+        {
+            GamePhaseManager.Instance.SetLocalPlayerReady();
+            return;
+        }
+
+        // GamePhaseManager sahnede yoksa tek kişilik yerel test modu
+        int totalFoodConsumption = (totalWorkers * workerFoodPerDay) + (totalSoldiers * soldierFoodPerDay);
         food -= totalFoodConsumption;
         currentDay++;
 
@@ -62,7 +100,5 @@ public class ResourceManager : MonoBehaviour
         }
 
         UpdateResourceUI();
-        
-        // İleride burada Multiplayer senkronizasyonunu ve bina üretimlerini tetikleyeceğiz
     }
 }

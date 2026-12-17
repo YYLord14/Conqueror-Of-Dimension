@@ -1,49 +1,44 @@
 using UnityEngine;
 using TMPro;
+using ConquerorOfDimension;
 
 public class JoinRoomUI : MonoBehaviour
 {
     [Header("UI Elemanları")]
-    [Tooltip("5 haneli kodun yazılacağı Input Field")]
-    public TMP_InputField roomCodeInput; 
-    public GameObject joinRoomPanel;      // Odaya Katıl UI Paneli
-    public GameObject lobbyPanel;         // Bekleme Ekranı (Lobby) Paneli
-    public TMP_Text lobbyRoomCodeText;    // Lobby'deki "Oda Kodu: X7K9P" yazısı
+    public TMP_InputField roomCodeInput;
+    public GameObject joinRoomPanel;
+    public GameObject lobbyPanel;
+    public TMP_Text lobbyRoomCodeText;
 
     [Header("Kamera Yönetimi")]
-    public GameObject lobbyCamera;       // Bekleme kamerasının objesi
-    public GameObject currentCamera;     // Şu anki kameranız
+    public GameObject lobbyCamera;
+    public GameObject currentCamera;
 
     public void JoinRoom()
     {
+        if (roomCodeInput == null) return;
         string code = roomCodeInput.text.Trim().ToUpper();
 
-        // Kod kontrolü (5 haneli olmalı)
         if (string.IsNullOrEmpty(code) || code.Length != 5)
         {
-            Debug.LogWarning("Lütfen geçerli 5 haneli bir oda kodu girin!");
+            Debug.LogWarning(L.T("Please enter a valid 5-character room code!", "Lütfen geçerli 5 haneli bir oda kodu girin!"));
             return;
         }
 
-        // Kodu RoomSettings içine kaydet
         if (RoomSettings.Instance != null)
         {
             RoomSettings.Instance.roomCode = code;
         }
 
-        // Lobby paneline kodu yazdır
         if (lobbyRoomCodeText != null)
         {
-            lobbyRoomCodeText.text = "Oda Kodu: " + code;
+            lobbyRoomCodeText.text = L.T("Room Code: ", "Oda Kodu: ") + code;
         }
 
-        // Panel ve Kamera geçişleri
         if (joinRoomPanel != null) joinRoomPanel.SetActive(false);
         if (lobbyPanel != null) lobbyPanel.SetActive(true);
 
         if (currentCamera != null) currentCamera.SetActive(false);
         if (lobbyCamera != null) lobbyCamera.SetActive(true);
-
-        Debug.Log("Odaya Katılınıyor... Kod: " + code);
     }
 }

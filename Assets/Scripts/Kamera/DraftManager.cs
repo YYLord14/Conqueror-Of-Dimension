@@ -1,66 +1,181 @@
 using System.Collections.Generic;
 using UnityEngine;
+using ConquerorOfDimension;
+using ConquerorOfDimension.Managers;
+using ConquerorOfDimension.Simulation;
+using ConquerorOfDimension.Visuals;
 
 public class DraftManager : MonoBehaviour
 {
     public static DraftManager Instance;
 
     [Header("Draft Ayarları")]
-    [SerializeField] private int totalPlayers = 4; // Oyuncu sayısı (2-8)
-    [SerializeField] private int maxRegionsPerPlayer = 5; // Herkes kaç bölge seçecek
-    
-    [Header("Oyuncu Renkleri")]
-    [SerializeField] private List<Color> playerColors = new List<Color>
+    [SerializeField] private int totalPlayers = 4;
+    [SerializeField] private int maxRegionsPerPlayer = 4;
+
+    private static readonly Color[] InkBorderPalette =
     {
-        Color.red, Color.blue, Color.yellow, Color.green,
-        Color.magenta, Color.cyan, new Color(1f, 0.5f, 0f), Color.gray
+        new Color(0.82f, 0.14f, 0.16f, 1f), // P1: Kırmızı
+        new Color(0.12f, 0.35f, 0.80f, 1f), // P2: Mavi
+        new Color(0.12f, 0.56f, 0.24f, 1f), // P3: Yeşil
+        new Color(0.78f, 0.48f, 0.06f, 1f), // P4: Turuncu/Kehribar
+        new Color(0.52f, 0.16f, 0.70f, 1f), // P5: Mor
+        new Color(0.06f, 0.55f, 0.58f, 1f), // P6: Turkuaz
+        new Color(0.48f, 0.25f, 0.14f, 1f), // P7: Kahverengi
+        new Color(0.24f, 0.24f, 0.27f, 1f)  // P8: Koyu Gri
     };
 
-    private int currentTurnPlayerID = 0; // Sıra kimde (0 = 1. Oyuncu)
+    private int currentTurnPlayerID = 0;
+    private bool isDraftFinished = false;
     private Dictionary<int, int> playerRegionCounts = new Dictionary<int, int>();
 
     private void Awake()
     {
         if (Instance == null) Instance = this;
-        else Destroy(gameObject);
+        else
+        {
+            Destroy(gameObject);
+            return;
+        }
 
-        // Oyuncu bölge sayılarını sıfırla
+        if (RoomSettings.Instance != null)
+        {
+            totalPlayers = Mathf.Clamp(RoomSettings.Instance.maxPlayers, 2, 8);
+            maxRegionsPerPlayer = Mathf.Max(1, RoomSettings.Instance.regionsPerPlayerInDraft);
+        }
+
         for (int i = 0; i < totalPlayers; i++)
         {
             playerRegionCounts[i] = 0;
         }
     }
 
+    private void Start()
+    {
+        if (GamePhaseManager.Instance != null && GamePhaseManager.Instance.allRegions.Count > 0)
+        {
+            int maxPossible = Mathf.Max(1, GamePhaseManager.Instance.allRegions.Count / totalPlayers);
+            maxRegionsPerPlayer = Mathf.Min(maxRegionsPerPlayer, maxPossible);
+        }
+    }
+
+    public int TotalPlayers => totalPlayers;
+    public int CurrentTurnPlayerID => currentTurnPlayerID;
+    public bool IsDraftFinished => isDraftFinished;
+
+    public Color GetPlayerColor(int playerId)
+    {
+        return InkBorderPalette[Mathf.Abs(playerId) % InkBorderPalette.Length];
+    }
+
     public void OnRegionClicked(Region region)
     {
-        // Sıradaki oyuncunun kaçıncı bölgesini seçtiğini kontrol et
-        int currentSelectedCount = playerRegionCounts[currentTurnPlayerID];
+        TrySelectRegion(region, out _);
+    }
 
-        if (currentSelectedCount >= maxRegionsPerPlayer)
+    public bool TrySelectRegion(Region region, out string reason)
+    {
+        if (isDraftFinished || region == null)
         {
-            Debug.LogWarning($"Oyuncu {currentTurnPlayerID + 1} zaten maksimum bölge sayısına ({maxRegionsPerPlayer}) ulaştı!");
-            return;
+            reason = string.Empty;
+            return false;
         }
 
-        // İlk seçtiği bölge BAŞKENT olur
-        bool isCapital = (currentSelectedCount == 0);
+        if (region.isSelected)
+        {
+            reason = L.T(
+                $"{region.regionName} is already owned by P{region.ownerPlayerID + 1}.",
+                $"{region.regionName} zaten P{region.ownerPlayerID + 1} tarafından seçilmiş.");
+            return false;
+        }
 
-        // Bölgeyi oyuncuya ata
-        Color colorToAssign = playerColors[currentTurnPlayerID % playerColors.Count];
-        region.SetOwner(currentTurnPlayerID, colorToAssign, isCapital);
+        int currentCount = playerRegionCounts[currentTurnPlayerID];
+        if (currentCount >= maxRegionsPerPlayer)
+        {
+            reason = L.T("Maximum regions reached.", "Maksimum bölge sayısına ulaşıldı.");
+            return false;
+        }
 
-        // Oyuncunun seçtiği bölge sayısını artır
+        // Ülke bütünlüğü kuralı: Oyuncunun >= 1 bölgesi varsa ve etrafında hala boş komşu bölge bulunuyorsa bitişik seçmek zorunda!
+        WorldGridMap grid = NotebookMapBuilder.Instance != null ? NotebookMapBuilder.Instance.GridMap : null;
+        if (currentCount > 0 && grid != null && region.regionIndex >= 0)
+        {
+            if (grid.HasAnyUnownedAdjacentRegionForPlayer(currentTurnPlayerID)
+                && !grid.IsRegionAdjacentToPlayer(region.regionIndex, currentTurnPlayerID))
+            {
+                reason = L.T(
+                    "You must pick a region connected to your territory!",
+                    "İlk bölgenizle bağlantılı (bitişik) bir bölge seçmelisiniz!");
+                return false;
+            }
+        }
+
+        Color borderColor = GetPlayerColor(currentTurnPlayerID);
+        region.SetOwner(currentTurnPlayerID, borderColor, false);
+
         playerRegionCounts[currentTurnPlayerID]++;
+        reason = L.T(
+            $"P{currentTurnPlayerID + 1} claimed {region.regionName} ({playerRegionCounts[currentTurnPlayerID]}/{maxRegionsPerPlayer}).",
+            $"P{currentTurnPlayerID + 1}, {region.regionName} bölgesini aldı ({playerRegionCounts[currentTurnPlayerID]}/{maxRegionsPerPlayer}).");
 
-        Debug.Log($"Oyuncu {currentTurnPlayerID + 1}, {region.regionName} bölgesini seçti. (Toplam: {playerRegionCounts[currentTurnPlayerID]}/{maxRegionsPerPlayer})");
-
-        // Sırayı bir sonraki oyuncuya geçir
         AdvanceTurn();
+        GamePhaseManager.Instance?.NotifyWorldStateChanged();
+        return true;
+    }
+
+    public void AutoCompleteDraft()
+    {
+        if (isDraftFinished || GamePhaseManager.Instance == null) return;
+
+        List<Region> all = GamePhaseManager.Instance.allRegions;
+        WorldGridMap grid = NotebookMapBuilder.Instance != null ? NotebookMapBuilder.Instance.GridMap : null;
+
+        int safety = 0;
+        while (!isDraftFinished && safety < 200)
+        {
+            safety++;
+            Region chosen = null;
+
+            // Önce bitişik boş bölge varsa onu seç (ülke bütünlüğü)
+            if (playerRegionCounts[currentTurnPlayerID] > 0 && grid != null && grid.HasAnyUnownedAdjacentRegionForPlayer(currentTurnPlayerID))
+            {
+                for (int i = 0; i < all.Count; i++)
+                {
+                    Region r = all[i];
+                    if (r != null && !r.isSelected && grid.IsRegionAdjacentToPlayer(r.regionIndex, currentTurnPlayerID))
+                    {
+                        chosen = r;
+                        break;
+                    }
+                }
+            }
+
+            // İlk bölge veya etrafı dolmuşsa kalan ilk boş bölgeyi seç
+            if (chosen == null)
+            {
+                for (int i = 0; i < all.Count; i++)
+                {
+                    if (all[i] != null && !all[i].isSelected)
+                    {
+                        chosen = all[i];
+                        break;
+                    }
+                }
+            }
+
+            if (chosen == null) break;
+            TrySelectRegion(chosen, out _);
+        }
+
+        if (!isDraftFinished)
+        {
+            isDraftFinished = true;
+            GamePhaseManager.Instance.OnDraftCompleted();
+        }
     }
 
     private void AdvanceTurn()
     {
-        // Tüm oyuncular 5 bölgeyi de seçti mi kontrol et
         bool allDraftsCompleted = true;
         foreach (var pair in playerRegionCounts)
         {
@@ -71,22 +186,31 @@ public class DraftManager : MonoBehaviour
             }
         }
 
-        if (allDraftsCompleted)
+        if (allDraftsCompleted || !HasAnyUnownedRegion())
         {
-            Debug.Log("SEÇİM EVRESİ BİTTİ! Bütün oyuncular bölgelerini seçti. Ana oyun başlıyor...");
-            // Burada Asıl Oyun / Ekonomi Fazını başlatacağız
+            isDraftFinished = true;
+            GamePhaseManager.Instance?.OnDraftCompleted();
             return;
         }
 
-        // Sırayı sonraki oyuncuya aktar
         currentTurnPlayerID = (currentTurnPlayerID + 1) % totalPlayers;
 
-        // Eğer sonraki oyuncu zaten haklarını doldurduysa boşta kalan birini bul
-        while (playerRegionCounts[currentTurnPlayerID] >= maxRegionsPerPlayer)
+        int safety = 0;
+        while (playerRegionCounts[currentTurnPlayerID] >= maxRegionsPerPlayer && safety < totalPlayers)
         {
             currentTurnPlayerID = (currentTurnPlayerID + 1) % totalPlayers;
+            safety++;
         }
+    }
 
-        Debug.Log($"Sıra Şimdi Oyuncu {currentTurnPlayerID + 1}'de!");
+    private bool HasAnyUnownedRegion()
+    {
+        if (GamePhaseManager.Instance == null) return true;
+        List<Region> regions = GamePhaseManager.Instance.allRegions;
+        for (int i = 0; i < regions.Count; i++)
+        {
+            if (regions[i] != null && !regions[i].isSelected) return true;
+        }
+        return false;
     }
 }

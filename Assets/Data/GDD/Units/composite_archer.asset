@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fbc14b701aa4bb54b9645189099db377, type: 3}
+  m_Name: composite_archer
+  m_EditorClassIdentifier: 
+  unitId: composite_archer
+  displayName: "Kompozit Yayc\u0131"
+  unitClass: 2
+  roleTag: 5
+  maxHealth: 80
+  baseDamage: 40
+  range: 2
+  targetsOnlyWalls: 0
+  siegeWallDamage: 0
+  buildCost:
+    wood: 30
+    food: 20
+    stone: 0
+    iron: 10
+    gold: 10
+  requiredBuildingIds:
+  - archery_barracks
+  incomingArcherDamageMultiplier: 1
+  counterRules: []

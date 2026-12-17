@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d6215ccf6a6b4824bba76e2604fe60e7, type: 3}
+  m_Name: Capital
+  m_EditorClassIdentifier: 
+  settlementType: 0
+  displayName: "Ba\u015Fkent"
+  buildCost:
+    wood: 0
+    food: 0
+    stone: 0
+    iron: 0
+    gold: 0
+  gridWidth: 2
+  gridHeight: 2
+  buildingSlotCapacity: 65
+  shipCapacityBonus: 0
+  requiresCoast: 0
+  canBeBuiltManually: 0

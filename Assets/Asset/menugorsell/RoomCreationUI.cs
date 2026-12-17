@@ -1,5 +1,7 @@
 using UnityEngine;
+using UnityEngine.UI;
 using TMPro;
+using ConquerorOfDimension;
 
 public class RoomCreationUI : MonoBehaviour
 {
@@ -9,23 +11,40 @@ public class RoomCreationUI : MonoBehaviour
     public TMP_Dropdown allianceDropdown;
     public TMP_Dropdown dayDurationDropdown;
 
+    [Header("Opsiyonel Gelişmiş Oda Ayarları UI")]
+    public Toggle betrayalToggle;
+    public TMP_InputField startingWoodInput;
+    public TMP_InputField startingFoodInput;
+    public TMP_InputField startingStoneInput;
+    public TMP_InputField startingGoldInput;
+
     [Header("Panel ve Kamera Yönetimi")]
-    public GameObject roomCreationPanel; // Oda Kur UI Paneli
-    public GameObject lobbyPanel;        // Bekleme Ekranı UI Paneli
-    public TMP_Text lobbyRoomCodeText;   // Lobby'deki "Oda Kodu: X7K9P" yazısı
+    public GameObject roomCreationPanel;
+    public GameObject lobbyPanel;
+    public TMP_Text lobbyRoomCodeText;
 
     [Header("Geçiş Kamerası (Opsiyonel)")]
-    public GameObject lobbyCamera;      // Bekleme ekranına geçiş kamerası
-    public GameObject currentCamera;    // Mevcut oda kurma kamerası
+    public GameObject lobbyCamera;
+    public GameObject currentCamera;
 
     private void Start()
+    {
+        SetupDropdownDefaults();
+        L.OnLanguageChanged += OnLanguageChanged;
+    }
+
+    private void OnDestroy()
+    {
+        L.OnLanguageChanged -= OnLanguageChanged;
+    }
+
+    private void OnLanguageChanged(GameLanguage _)
     {
         SetupDropdownDefaults();
     }
 
     private void SetupDropdownDefaults()
     {
-        // Şimdilik sadece Dimension 2 seçilebilir
         if (dimensionDropdown != null)
         {
             dimensionDropdown.options.Clear();
@@ -34,75 +53,114 @@ public class RoomCreationUI : MonoBehaviour
             dimensionDropdown.RefreshShownValue();
         }
 
-        // Oyuncu Sayısı seçenekleri (2 - 6)
         if (playerCountDropdown != null)
         {
+            int prev = playerCountDropdown.value;
             playerCountDropdown.options.Clear();
-            for (int i = 2; i <= 6; i++)
+            for (int i = 2; i <= 8; i++)
             {
-                playerCountDropdown.options.Add(new TMP_Dropdown.OptionData(i + " Oyuncu"));
+                playerCountDropdown.options.Add(new TMP_Dropdown.OptionData($"{i} {L.T("Players", "Oyuncu")}"));
             }
-            playerCountDropdown.value = 0; // Varsayılan: 2 Oyuncu
+            playerCountDropdown.value = Mathf.Clamp(prev, 0, playerCountDropdown.options.Count - 1);
             playerCountDropdown.RefreshShownValue();
         }
 
-        // İttifak seçenekleri
         if (allianceDropdown != null)
         {
+            int prev = allianceDropdown.value;
             allianceDropdown.options.Clear();
-            allianceDropdown.options.Add(new TMP_Dropdown.OptionData("Teke Tek (1v1)"));
-            allianceDropdown.options.Add(new TMP_Dropdown.OptionData("Takımlı (2v2)"));
-            allianceDropdown.value = 0;
+            allianceDropdown.options.Add(new TMP_Dropdown.OptionData(L.T("Free For All (FFA)", "Herkes Tek (FFA)")));
+            allianceDropdown.options.Add(new TMP_Dropdown.OptionData(L.T("Duel (1v1)", "Teke Tek (1v1)")));
+            allianceDropdown.options.Add(new TMP_Dropdown.OptionData(L.T("Teams (2v2)", "Takımlı (2v2)")));
+            allianceDropdown.options.Add(new TMP_Dropdown.OptionData(L.T("Teams (3v3)", "Takımlı (3v3)")));
+            allianceDropdown.options.Add(new TMP_Dropdown.OptionData(L.T("Teams (4v4)", "Takımlı (4v4)")));
+            allianceDropdown.options.Add(new TMP_Dropdown.OptionData(L.T("Three Teams (2v2v2)", "Üçlü Takım (2v2v2)")));
+            allianceDropdown.value = Mathf.Clamp(prev, 0, allianceDropdown.options.Count - 1);
             allianceDropdown.RefreshShownValue();
         }
 
-        // Gün Süresi seçenekleri (1-5 Dakika)
         if (dayDurationDropdown != null)
         {
+            int prev = dayDurationDropdown.value;
             dayDurationDropdown.options.Clear();
-            for (int i = 1; i <= 5; i++)
+            for (int i = 1; i <= 10; i++)
             {
-                dayDurationDropdown.options.Add(new TMP_Dropdown.OptionData(i + " Dakika"));
+                dayDurationDropdown.options.Add(new TMP_Dropdown.OptionData($"{i} {L.T("Min", "Dakika")}"));
             }
-            dayDurationDropdown.value = 0; // Varsayılan: 1 Dakika
+            dayDurationDropdown.value = prev > 0 ? Mathf.Clamp(prev, 0, 9) : 4;
             dayDurationDropdown.RefreshShownValue();
         }
     }
 
-    // "Create" butonuna tıklandığında çalışacak fonksiyon
     public void CreateRoom()
     {
         if (RoomSettings.Instance == null)
         {
-            Debug.LogError("Sahnede RoomSettingsManager nesnesi bulunamadı!");
+            Debug.LogError("RoomSettingsManager not found in scene!");
             return;
         }
 
-        // 1. Seçimleri RoomSettings içine aktar
-        RoomSettings.Instance.selectedDimension = 2; // Sabit Dimension 2
-        RoomSettings.Instance.maxPlayers = playerCountDropdown.value + 2; // 0 index = 2 oyuncu
-        RoomSettings.Instance.allianceType = allianceDropdown.options[allianceDropdown.value].text;
-        
-        // Dakikayı saniyeye çevir (1 dk = 60s, 2 dk = 120s vb.)
-        int selectedMinutes = dayDurationDropdown.value + 1;
-        RoomSettings.Instance.dayDurationInSeconds = selectedMinutes * 60;
+        RoomSettings.Instance.selectedDimension = dimensionDropdown != null ? dimensionDropdown.value + 2 : 2;
+        RoomSettings.Instance.maxPlayers = playerCountDropdown != null ? playerCountDropdown.value + 2 : 2;
 
-        // 2. 5 Haneli Davet Kodu Üret
-        string code = RoomSettings.Instance.GenerateRoomCode();
-
-        // 3. Lobby Ekranındaki Kod Yazısını Güncelle
-        if (lobbyRoomCodeText != null)
+        if (allianceDropdown != null && allianceDropdown.options.Count > 0)
         {
-            lobbyRoomCodeText.text = "Oda Kodu: " + code;
+            RoomSettings.Instance.allianceType = allianceDropdown.options[allianceDropdown.value].text;
+            RoomSettings.Instance.allianceMode = ParseAllianceMode(allianceDropdown.value);
         }
 
-        // 4. Görünürlük ve Kamera Geçişleri
+        int selectedMinutes = dayDurationDropdown != null ? dayDurationDropdown.value + 1 : 5;
+        RoomSettings.Instance.dayDurationInSeconds = selectedMinutes * 60;
+
+        if (betrayalToggle != null)
+        {
+            RoomSettings.Instance.allowBetrayal = betrayalToggle.isOn;
+        }
+
+        ApplyOptionalResourceInputs(RoomSettings.Instance);
+
+        string code = RoomSettings.Instance.GenerateRoomCode();
+
+        if (lobbyRoomCodeText != null)
+        {
+            lobbyRoomCodeText.text = L.T("Room Code: ", "Oda Kodu: ") + code;
+        }
+
         if (roomCreationPanel != null) roomCreationPanel.SetActive(false);
         if (lobbyPanel != null) lobbyPanel.SetActive(true);
 
         if (currentCamera != null) currentCamera.SetActive(false);
         if (lobbyCamera != null) lobbyCamera.SetActive(true);
+    }
 
-        Debug.Log($"Oda Oluşturuldu! KOD: {code} | Oyuncu: {RoomSettings.Instance.maxPlayers} | Gün Süresi: {RoomSettings.Instance.dayDurationInSeconds}s");
+    private AllianceMode ParseAllianceMode(int dropdownIndex)
+    {
+        switch (dropdownIndex)
+        {
+            case 0: return AllianceMode.FreeForAll;
+            case 1: return AllianceMode.Teams1v1;
+            case 2: return AllianceMode.Teams2v2;
+            case 3: return AllianceMode.Teams3v3;
+            case 4: return AllianceMode.Teams4v4;
+            case 5: return AllianceMode.Teams2v2v2;
+            default: return AllianceMode.FreeForAll;
+        }
+    }
+
+    private void ApplyOptionalResourceInputs(RoomSettings settings)
+    {
+        ResourceBundle start = settings.startingResources;
+        if (TryParseNonNegative(startingWoodInput, out int w)) start.wood = w;
+        if (TryParseNonNegative(startingFoodInput, out int f)) start.food = f;
+        if (TryParseNonNegative(startingStoneInput, out int s)) start.stone = s;
+        if (TryParseNonNegative(startingGoldInput, out int g)) start.gold = g;
+        settings.startingResources = start;
+    }
+
+    private static bool TryParseNonNegative(TMP_InputField field, out int value)
+    {
+        value = 0;
+        if (field == null || string.IsNullOrWhiteSpace(field.text)) return false;
+        return int.TryParse(field.text.Trim(), out value) && value >= 0;
     }
 }

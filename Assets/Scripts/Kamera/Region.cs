@@ -1,86 +1,108 @@
 using UnityEngine;
+using TMPro;
+using System.Collections.Generic;
+using ConquerorOfDimension.Simulation;
 
 public class Region : MonoBehaviour
 {
     [Header("Bölge Durumu")]
+    public int regionIndex = -1;
+    public string regionId;
     public string regionName;
-    public int ownerPlayerID = -1; // -1: Sahipsiz, 0-7: Oyuncular
-    public bool isSelected = false; // Seçildi mi?
-    public bool isCapital = false;  // Başkent mi?
-
-    [Header("Bina Kapasitesi")]
-    public int maxBuildingSlots = 5;
-    public int currentBuildingCount = 0;
+    public int ownerPlayerID = -1;
+    public bool isSelected = false;
+    public bool isCapital = false;
 
     [Header("Görsel Efektler")]
-    [SerializeField] private Color hoverColor = new Color(1f, 1f, 0.8f, 1f);
-    [SerializeField] private Color selectedColor = Color.green; // Geçici seçim rengi
+    [SerializeField] private Color unownedBorderColor = new Color(0.14f, 0.14f, 0.15f, 1f);
+    [SerializeField] private Color hoverPaperTint = new Color(0.91f, 0.91f, 0.87f, 1f);
 
-    private SpriteRenderer spriteRenderer;
-    private Color originalColor;
+    private MeshRenderer meshRenderer;
+    private List<LineRenderer> borderRenderers = new List<LineRenderer>();
+    private TextMeshPro mapLabel;
+    private Color currentBorderColor;
+
+    public List<SettlementInstance> Settlements { get; } = new List<SettlementInstance>();
 
     private void Awake()
     {
-        spriteRenderer = GetComponent<SpriteRenderer>();
-        if (spriteRenderer != null)
-        {
-            originalColor = spriteRenderer.color;
-        }
+        meshRenderer = GetComponent<MeshRenderer>();
+        currentBorderColor = unownedBorderColor;
 
-        if (string.IsNullOrEmpty(regionName))
-        {
-            regionName = gameObject.name;
-        }
+        if (string.IsNullOrEmpty(regionName)) regionName = gameObject.name;
+        if (string.IsNullOrEmpty(regionId)) regionId = regionName;
+
+        RefreshMapLabel();
     }
 
-    private void OnMouseEnter()
+    public void BindBorderVisuals(MeshRenderer mr, List<LineRenderer> borders, TextMeshPro label)
     {
-        // Eğer bölge henüz seçilmediyse fare üzerine gelince parlasın
-        if (!isSelected && spriteRenderer != null)
+        meshRenderer = mr;
+        borderRenderers = borders ?? new List<LineRenderer>();
+        mapLabel = label;
+
+        if (meshRenderer != null && meshRenderer.material != null)
         {
-            spriteRenderer.color = hoverColor;
+            meshRenderer.material.color = Color.white;
         }
+        ApplyBorderStyle(unownedBorderColor, 0.032f);
+        RefreshMapLabel();
     }
 
-    private void OnMouseExit()
+    public void SetHovered(bool hovered)
     {
-        // Eğer seçilmediyse fare ayrılınca orijinal rengine dönsün
-        if (!isSelected && spriteRenderer != null)
-        {
-            spriteRenderer.color = originalColor;
-        }
+        if (meshRenderer == null || meshRenderer.material == null) return;
+        meshRenderer.material.color = hovered ? hoverPaperTint : Color.white;
     }
 
-    private void OnMouseDown()
-    {
-        // Zaten alınmış bir bölgeyse tıklamaya izin verme
-        if (isSelected)
-        {
-            Debug.LogWarning($"{regionName} zaten {ownerPlayerID}. oyuncu tarafından seçilmiş!");
-            return;
-        }
-
-        // Seçim yöneticisine tıklanan bölgeyi bildir (DraftManager hazır olunca burası çalışacak)
-        if (DraftManager.Instance != null)
-        {
-            DraftManager.Instance.OnRegionClicked(this);
-        }
-    }
-
-    // Bölgeyi bir oyuncuya atamak için çağrılan metod
-    public void SetOwner(int playerID, Color playerColor, bool setAsCapital = false)
+    public void SetOwner(int playerID, Color playerBorderColor, bool setAsCapital = false)
     {
         isSelected = true;
         ownerPlayerID = playerID;
         isCapital = setAsCapital;
+        currentBorderColor = playerBorderColor;
 
-        if (spriteRenderer != null)
+        if (meshRenderer != null && meshRenderer.material != null)
         {
-            // Bölgenin rengini oyuncunun rengine dönüştür
-            spriteRenderer.color = playerColor;
-            originalColor = playerColor; // Artık yeni varsayılan rengi oyuncunun rengi
+            meshRenderer.material.color = Color.white;
         }
 
-        Debug.Log($"{regionName} bölgesi {playerID}. oyuncuya verildi. (Başkent mi: {isCapital})");
+        ApplyBorderStyle(currentBorderColor, 0.072f);
+        RefreshMapLabel();
+    }
+
+    private void ApplyBorderStyle(Color borderColor, float width)
+    {
+        for (int i = 0; i < borderRenderers.Count; i++)
+        {
+            LineRenderer lr = borderRenderers[i];
+            if (lr == null) continue;
+            lr.startColor = borderColor;
+            lr.endColor = borderColor;
+            lr.startWidth = width;
+            lr.endWidth = width;
+        }
+    }
+
+    public void RefreshMapLabel()
+    {
+        if (mapLabel == null) return;
+
+        string ownerStr = ownerPlayerID >= 0 ? $"[P{ownerPlayerID + 1}]" : "";
+        mapLabel.text = string.IsNullOrEmpty(ownerStr)
+            ? regionName
+            : $"{regionName}\n<size=78%>{ownerStr}</size>";
+
+        mapLabel.color = ownerPlayerID >= 0
+            ? currentBorderColor
+            : new Color(0.18f, 0.18f, 0.20f, 0.88f);
+    }
+
+    public float GetDistanceTo(Region other)
+    {
+        if (other == null) return 0f;
+        Vector3 a = meshRenderer != null ? meshRenderer.bounds.center : transform.position;
+        Vector3 b = other.meshRenderer != null ? other.meshRenderer.bounds.center : other.transform.position;
+        return Vector2.Distance(a, b);
     }
 }

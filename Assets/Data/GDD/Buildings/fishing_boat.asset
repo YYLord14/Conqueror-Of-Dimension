@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0c1b7c7f08cf77a45a2e13c4c56f787c, type: 3}
+  m_Name: fishing_boat
+  m_EditorClassIdentifier: 
+  buildingId: fishing_boat
+  displayName: "Bal\u0131k\xE7\u0131 Teknesi"
+  category: 0
+  buildCost:
+    wood: 120
+    food: 0
+    stone: 0
+    iron: 10
+    gold: 0
+  requiredWorkers: 1
+  dailyIncome:
+    wood: 0
+    food: 40
+    stone: 0
+    iron: 0
+    gold: 0
+  populationBonus: 0
+  shipCapacityBonus: 0
+  requiresRiverAdjacent: 0
+  requiresCoastAdjacent: 1
+  unlocksCommanders: 0
+  unlocksTrade: 0
+  unlocksTreaties: 0
+  isResourceConverter: 0
+  conversionSource: 0
+  convertsGoldToOthers: 0

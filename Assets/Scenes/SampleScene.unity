@@ -312,10 +312,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -504,10 +509,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -755,6 +765,56 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 33680543}
   m_CullTransparentMesh: 1
+--- !u!1 &60810291
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 60810293}
+  - component: {fileID: 60810292}
+  m_Layer: 0
+  m_Name: GamePhaseManager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &60810292
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 60810291}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b9a9514344c04464e83100c6624bb0a3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  catalog: {fileID: 11400000, guid: 8bfb85960d1fc0441a5404fb839d0c8c, type: 2}
+  currentPhase: 1
+  currentDay: 1
+  dayRemainingSeconds: 300
+  localPlayerId: 0
+  allRegions: []
+--- !u!4 &60810293
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 60810291}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &68574481
 GameObject:
   m_ObjectHideFlags: 0
@@ -959,10 +1019,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -1246,10 +1311,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -1627,10 +1697,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -2080,10 +2155,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -2278,10 +2358,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -2536,10 +2621,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -2702,6 +2792,8 @@ MonoBehaviour:
   gold: 50
   totalWorkers: 0
   totalSoldiers: 0
+  workerFoodPerDay: 5
+  soldierFoodPerDay: 3
   woodText: {fileID: 0}
   foodText: {fileID: 0}
   stoneText: {fileID: 0}
@@ -2805,10 +2897,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -3079,10 +3176,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -3663,10 +3765,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: "B\xF6lge 1"
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -3683,10 +3790,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -3869,10 +3981,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -4214,6 +4331,8 @@ MonoBehaviour:
   gold: 50
   totalWorkers: 0
   totalSoldiers: 0
+  workerFoodPerDay: 5
+  soldierFoodPerDay: 3
   woodText: {fileID: 0}
   foodText: {fileID: 0}
   stoneText: {fileID: 0}
@@ -4332,10 +4451,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -4680,10 +4804,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -4869,10 +4998,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -5198,10 +5332,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -5521,10 +5660,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -5709,10 +5853,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -5900,10 +6049,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -6231,10 +6385,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -6428,10 +6587,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -6615,10 +6779,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -6941,10 +7110,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -7251,10 +7425,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -7596,10 +7775,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -7795,10 +7979,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -7994,10 +8183,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -8248,10 +8442,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -8435,10 +8634,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99be1ae04a74af648bab834cbe868f32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  regionId: 
   regionName: 
   ownerPlayerID: -1
   isSelected: 0
   isCapital: 0
+  gridWidth: 8
+  gridHeight: 8
+  hasRiverAccess: 0
+  hasSeaAccess: 0
   maxBuildingSlots: 5
   currentBuildingCount: 0
   hoverColor: {r: 1, g: 1, b: 0.8, a: 1}
@@ -8679,3 +8883,4 @@ SceneRoots:
   - {fileID: 68574485}
   - {fileID: 2039158673}
   - {fileID: 1262764363}
+  - {fileID: 60810293}
