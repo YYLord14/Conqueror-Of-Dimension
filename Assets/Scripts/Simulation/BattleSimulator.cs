@@ -25,6 +25,7 @@ namespace ConquerorOfDimension.Simulation
         public int defenderRemainingSoldiers;
         public int remainingWallHealth;
         public BattleOutcome outcome;
+        public string summaryLine;
     }
 
     [Serializable]
@@ -200,6 +201,9 @@ namespace ConquerorOfDimension.Simulation
 
             state.outcome = EvaluateOutcome(state, report.attackerRemainingSoldiers, report.defenderRemainingSoldiers);
             report.outcome = state.outcome;
+            report.summaryLine = L.T(
+                $"Step {report.stepNumber} (Dist {report.currentDistance}): Attacker dealt {totalAttackerDamageToTroops} troop / {totalWallDamage} wall DMG; Defender dealt {totalDefenderDamageToTroops} DMG.",
+                $"Adım {report.stepNumber} (Mesafe {report.currentDistance}): Saldıran {totalAttackerDamageToTroops} asker / {totalWallDamage} sur hasarı; Savunan {totalDefenderDamageToTroops} hasar verdi.");
             return report;
         }
 

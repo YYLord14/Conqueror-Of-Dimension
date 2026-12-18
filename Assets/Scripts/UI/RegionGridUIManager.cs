@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using TMPro;
 using ConquerorOfDimension.Data;
 using ConquerorOfDimension.Managers;
+using ConquerorOfDimension.Networking;
 using ConquerorOfDimension.Simulation;
 using ConquerorOfDimension.Visuals;
 
@@ -19,6 +20,7 @@ namespace ConquerorOfDimension.UI
         {
             Buildings,
             Units,
+            Navy,
             Walls,
             Expedition,
             Diplomacy
@@ -38,7 +40,7 @@ namespace ConquerorOfDimension.UI
         private TextMeshProUGUI rightHeaderText;
         private RectTransform rightContent;
         private TextMeshProUGUI rightFeedbackText;
-        private TextMeshProUGUI[] rightTabLabels = new TextMeshProUGUI[5];
+        private TextMeshProUGUI[] rightTabLabels = new TextMeshProUGUI[6];
 
         private Region currentRegion;
         private Region hoveredRegion;
@@ -46,6 +48,7 @@ namespace ConquerorOfDimension.UI
         private SettlementType? pendingPlacementType;
         private bool isDraggingPlacement = false;
         private RightTab activeTab = RightTab.Buildings;
+        private float selectedMarchRatio = 1.0f;
 
         public bool IsPlacingOnMap => pendingPlacementType.HasValue;
 
@@ -103,13 +106,8 @@ namespace ConquerorOfDimension.UI
 
             bool overUI = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
 
-            // 1. Sürükle-bırak modundayken önizlemeyi SettlementDragButton.OnDrag yönetir
-            if (isDraggingPlacement)
-            {
-                return;
-            }
+            if (isDraggingPlacement) return;
 
-            // 2. Harita üzerinde hover edilen bölgeyi vurgula
             if (!overUI)
             {
                 Vector3 wp = Camera.main.ScreenToWorldPoint(Input.mousePosition);
@@ -128,7 +126,6 @@ namespace ConquerorOfDimension.UI
                 hoveredRegion = null;
             }
 
-            // 3. Yerleşke Yerleştirme Modu (Tıkla veya İlk Yerleşim)
             if (pendingPlacementType.HasValue)
             {
                 if (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(1))
@@ -155,7 +152,6 @@ namespace ConquerorOfDimension.UI
                 return;
             }
 
-            // 4. Normal Harita Tıklaması (Draft seçimi, Bölge veya Yerleşke seçimi)
             NotebookMapBuilder.Instance.HidePlacementGhost();
 
             if (!overUI && Input.GetMouseButtonUp(0) && !CameraController.WasLeftDragged)
@@ -251,8 +247,8 @@ namespace ConquerorOfDimension.UI
             {
                 if (gpm.TryPlaceInitialSettlementOnWorld(cell.x, cell.y, out SettlementInstance created, out Region reg, out string reason))
                 {
-                    currentRegion = reg;
-                    selectedSettlement = created;
+                    if (reg != null) currentRegion = reg;
+                    if (created != null) selectedSettlement = created;
                     SetFeedback(L.T("Placed on map!", "Haritaya yerleştirildi!"));
                     RefreshSidebars();
                 }
@@ -265,8 +261,8 @@ namespace ConquerorOfDimension.UI
             {
                 if (gpm.TryBuildSettlementOnWorld(type, cell.x, cell.y, out SettlementInstance created, out Region reg, out string reason))
                 {
-                    currentRegion = reg;
-                    selectedSettlement = created;
+                    if (reg != null) currentRegion = reg;
+                    if (created != null) selectedSettlement = created;
                     pendingPlacementType = null;
                     NotebookMapBuilder.Instance.HidePlacementGhost();
                     SetFeedback(L.T("Settlement constructed on map!", "Yerleşke haritaya kuruldu!"));
@@ -404,16 +400,17 @@ namespace ConquerorOfDimension.UI
             tabBar.offsetMax = Vector2.zero;
 
             HorizontalLayoutGroup tabHlg = tabBar.gameObject.AddComponent<HorizontalLayoutGroup>();
-            tabHlg.spacing = 3f;
-            tabHlg.padding = new RectOffset(3, 3, 3, 3);
+            tabHlg.spacing = 2f;
+            tabHlg.padding = new RectOffset(2, 2, 3, 3);
             tabHlg.childControlWidth = true;
             tabHlg.childControlHeight = true;
 
-            rightTabLabels[0] = NotebookUITheme.CreateButton("TabB", tabBar, "Build", () => SwitchTab(RightTab.Buildings), 11.5f).GetComponentInChildren<TextMeshProUGUI>();
-            rightTabLabels[1] = NotebookUITheme.CreateButton("TabU", tabBar, "Army", () => SwitchTab(RightTab.Units), 11.5f).GetComponentInChildren<TextMeshProUGUI>();
-            rightTabLabels[2] = NotebookUITheme.CreateButton("TabW", tabBar, "Walls", () => SwitchTab(RightTab.Walls), 11.5f).GetComponentInChildren<TextMeshProUGUI>();
-            rightTabLabels[3] = NotebookUITheme.CreateButton("TabE", tabBar, "March", () => SwitchTab(RightTab.Expedition), 11.5f).GetComponentInChildren<TextMeshProUGUI>();
-            rightTabLabels[4] = NotebookUITheme.CreateButton("TabD", tabBar, "Diplo", () => SwitchTab(RightTab.Diplomacy), 11.5f).GetComponentInChildren<TextMeshProUGUI>();
+            rightTabLabels[0] = NotebookUITheme.CreateButton("TabB", tabBar, "Build", () => SwitchTab(RightTab.Buildings), 10.5f).GetComponentInChildren<TextMeshProUGUI>();
+            rightTabLabels[1] = NotebookUITheme.CreateButton("TabU", tabBar, "Army", () => SwitchTab(RightTab.Units), 10.5f).GetComponentInChildren<TextMeshProUGUI>();
+            rightTabLabels[2] = NotebookUITheme.CreateButton("TabN", tabBar, "Navy", () => SwitchTab(RightTab.Navy), 10.5f).GetComponentInChildren<TextMeshProUGUI>();
+            rightTabLabels[3] = NotebookUITheme.CreateButton("TabW", tabBar, "Walls", () => SwitchTab(RightTab.Walls), 10.5f).GetComponentInChildren<TextMeshProUGUI>();
+            rightTabLabels[4] = NotebookUITheme.CreateButton("TabE", tabBar, "March", () => SwitchTab(RightTab.Expedition), 10.5f).GetComponentInChildren<TextMeshProUGUI>();
+            rightTabLabels[5] = NotebookUITheme.CreateButton("TabD", tabBar, "Diplo", () => SwitchTab(RightTab.Diplomacy), 10.5f).GetComponentInChildren<TextMeshProUGUI>();
 
             RectTransform rightScroll = NotebookUITheme.CreateScrollArea("RightScroll", rightSidebar, out rightContent);
             rightScroll.anchorMin = new Vector2(0.02f, 0.08f);
@@ -629,9 +626,10 @@ namespace ConquerorOfDimension.UI
 
             if (rightTabLabels[0] != null) rightTabLabels[0].text = L.T("Build", "Bina");
             if (rightTabLabels[1] != null) rightTabLabels[1].text = L.T("Army", "Asker");
-            if (rightTabLabels[2] != null) rightTabLabels[2].text = L.T("Walls", "Sur");
-            if (rightTabLabels[3] != null) rightTabLabels[3].text = L.T("March", "Sefer");
-            if (rightTabLabels[4] != null) rightTabLabels[4].text = L.T("Diplo", "Diplo");
+            if (rightTabLabels[2] != null) rightTabLabels[2].text = L.T("Navy", "Filo");
+            if (rightTabLabels[3] != null) rightTabLabels[3].text = L.T("Walls", "Sur");
+            if (rightTabLabels[4] != null) rightTabLabels[4].text = L.T("March", "Sefer");
+            if (rightTabLabels[5] != null) rightTabLabels[5].text = L.T("Diplo", "Diplo");
 
             GamePhaseManager gpm = GamePhaseManager.Instance;
             if (gpm == null || gpm.catalog == null) return;
@@ -656,7 +654,10 @@ namespace ConquerorOfDimension.UI
                     PopulateBuildingsTab(gpm, local, isPlanning && ownsSelected);
                     break;
                 case RightTab.Units:
-                    PopulateUnitsTab(gpm, isPlanning && ownsSelected);
+                    PopulateUnitsTab(gpm, local, isPlanning && ownsSelected);
+                    break;
+                case RightTab.Navy:
+                    PopulateNavyTab(gpm, local, isPlanning);
                     break;
                 case RightTab.Walls:
                     PopulateWallsTab(gpm, isPlanning && ownsSelected);
@@ -700,8 +701,9 @@ namespace ConquerorOfDimension.UI
                 if (b == null) continue;
 
                 string bName = L.Name(b.buildingId, b.displayName);
+                string catLabel = TranslateCategory(b.category);
                 StringBuilder sb = new StringBuilder();
-                sb.Append($"[{b.category}] {bName}\n{L.T("Cost", "Maliyet")}: {FormatCost(b.buildCost)} | {L.T("Workers", "İşçi")}: {b.requiredWorkers}");
+                sb.Append($"[{catLabel}] {bName}\n{L.T("Cost", "Maliyet")}: {FormatCost(b.buildCost)} | {L.T("Workers", "İşçi")}: {b.requiredWorkers}");
                 if (b.populationBonus > 0) sb.Append($" | +{b.populationBonus} {L.T("Pop", "Nüfus")}");
                 if (b.shipCapacityBonus > 0) sb.Append($" | +{b.shipCapacityBonus} {L.T("Ships", "Gemi")}");
                 if (b.requiresRiverAdjacent) sb.Append(L.T(" | *River", " | *Nehir"));
@@ -732,8 +734,25 @@ namespace ConquerorOfDimension.UI
             });
         }
 
-        private void PopulateUnitsTab(GamePhaseManager gpm, bool canRecruit)
+        private void PopulateUnitsTab(GamePhaseManager gpm, PlayerState local, bool canRecruit)
         {
+            if (local != null)
+            {
+                AddRightActionRow(
+                    $"{L.T("Commanders", "Komutanlar")}: {local.unlockedCommanderSlots} ({L.T("50G via Commander Guild", "50A - Komutan Locası")})",
+                    L.T("Hire", "Al"),
+                    gpm.CurrentPhase == GamePhase.Planning,
+                    () =>
+                    {
+                        if (gpm.TryRecruitCommander(out string r))
+                        {
+                            SetFeedback(L.T("Hired a new Commander!", "Yeni Komutan alındı!"));
+                            RefreshSidebars();
+                        }
+                        else SetFeedback(r);
+                    });
+            }
+
             if (selectedSettlement == null)
             {
                 AddRightInfoBox(L.T("Select a settlement first.", "Önce bir yerleşke seçin."));
@@ -751,8 +770,8 @@ namespace ConquerorOfDimension.UI
                     string uName = L.Name(st.definition.unitId, st.definition.displayName);
                     AddRightDoubleActionRow($"{i + 1}. {uName} x{st.count} (HP:{st.frontUnitRemainingHp})",
                         "▲", "▼", canRecruit,
-                        () => { selectedSettlement.garrison.MoveStack(idx, -1); RefreshRightSidebar(); },
-                        () => { selectedSettlement.garrison.MoveStack(idx, +1); RefreshRightSidebar(); });
+                        () => MoveStack(gpm, idx, -1),
+                        () => MoveStack(gpm, idx, +1));
                 }
             }
 
@@ -762,10 +781,31 @@ namespace ConquerorOfDimension.UI
                 if (u == null) continue;
 
                 string uName = L.Name(u.unitId, u.displayName);
-                string info = $"{uName} ({u.unitClass}) | HP:{u.maxHealth} DMG:{u.baseDamage} RNG:{u.range}\n{L.T("Cost", "Maliyet")}: {FormatCost(u.buildCost)}";
+                string info = $"{uName} ({TranslateUnitClass(u.unitClass)}) | HP:{u.maxHealth} DMG:{u.baseDamage} RNG:{u.range}\n{L.T("Cost", "Maliyet")}: {FormatCost(u.buildCost)}";
                 AddRightDoubleActionRow(info, "+1", "+5", canRecruit,
                     () => RecruitUnit(gpm, u, 1),
                     () => RecruitUnit(gpm, u, 5));
+            }
+        }
+
+        private void MoveStack(GamePhaseManager gpm, int idx, int delta)
+        {
+            if (selectedSettlement == null) return;
+            if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline)
+            {
+                NetworkGameBridge.Instance.SubmitAction(new NetActionPacket
+                {
+                    type = (int)NetActionType.MoveGarrisonStack,
+                    playerId = gpm.LocalPlayerId,
+                    settlementId = selectedSettlement.settlementId,
+                    intArg1 = idx,
+                    intArg2 = delta
+                });
+            }
+            else
+            {
+                selectedSettlement.garrison.MoveStack(idx, delta);
+                RefreshRightSidebar();
             }
         }
 
@@ -778,6 +818,39 @@ namespace ConquerorOfDimension.UI
                 RefreshSidebars();
             }
             else SetFeedback(reason);
+        }
+
+        private void PopulateNavyTab(GamePhaseManager gpm, PlayerState local, bool isPlanning)
+        {
+            if (local == null) return;
+
+            int used = local.GetUsedShipSlots(gpm.catalog);
+            int total = local.GetTotalShipCapacity();
+            int transportCap = local.GetTotalTroopTransportCapacity(gpm.catalog);
+
+            AddRightInfoBox($"{L.T("Ship Slots", "Gemi Slotu")}: {used}/{total} | {L.T("Troop Transport", "Asker Taşıma")}: {transportCap}");
+
+            for (int i = 0; i < gpm.catalog.ships.Count; i++)
+            {
+                ShipDefinitionSO s = gpm.catalog.ships[i];
+                if (s == null) continue;
+
+                int owned = local.GetShipCount(s.shipType);
+                string sName = L.Name(s.shipType.ToString(), s.displayName);
+                string info = $"{sName} [x{owned}] | {L.T("Slots", "Slot")}:{s.shipSlotCost} | " +
+                    (s.troopCapacity > 0 ? $"{L.T("Carry", "Taşıma")}:{s.troopCapacity}" : $"HP:{s.maxHealth} DMG:{s.damage}") +
+                    $"\n{L.T("Cost", "Maliyet")}: {FormatCost(s.buildCost)}";
+
+                AddRightActionRow(info, L.T("Build", "Üret"), isPlanning, () =>
+                {
+                    if (gpm.TryBuildShip(s, out string r))
+                    {
+                        SetFeedback(L.T($"Built {sName}.", $"{sName} üretildi."));
+                        RefreshSidebars();
+                    }
+                    else SetFeedback(r);
+                });
+            }
         }
 
         private void PopulateWallsTab(GamePhaseManager gpm, bool canBuild)
@@ -810,6 +883,20 @@ namespace ConquerorOfDimension.UI
 
         private void PopulateExpeditionTab(GamePhaseManager gpm, PlayerState local, bool isPlanning)
         {
+            // Ordu Gönderme Oranı Seçici (%25 / %50 / %100)
+            RectTransform ratioRow = NotebookUITheme.CreatePanel("RatioRow", rightContent, NotebookUITheme.PanelMuted, true);
+            ratioRow.gameObject.AddComponent<LayoutElement>().preferredHeight = 36f;
+            HorizontalLayoutGroup rh = ratioRow.gameObject.AddComponent<HorizontalLayoutGroup>();
+            rh.spacing = 4f;
+            rh.padding = new RectOffset(4, 4, 4, 4);
+            rh.childControlWidth = true;
+            rh.childControlHeight = true;
+
+            NotebookUITheme.CreateText("RLbl", ratioRow, L.T("Send:", "Oran:"), 11.5f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
+            AddRatioButton(ratioRow, "25%", 0.25f);
+            AddRatioButton(ratioRow, "50%", 0.50f);
+            AddRatioButton(ratioRow, "100%", 1.00f);
+
             if (local != null && local.armies.Count > 0)
             {
                 AddRightInfoBox(L.T("Marching / Active Armies:", "Seferdeki / Aktif Ordular:"));
@@ -840,16 +927,24 @@ namespace ConquerorOfDimension.UI
 
             string sName = L.Name(selectedSettlement.definition.settlementType.ToString(), selectedSettlement.definition.displayName);
             AddRightInfoBox(L.T($"Launch March from {sName}:", $"{sName} Garnizonundan Sefer:"));
+            WorldGridMap grid = NotebookMapBuilder.Instance?.GridMap;
+
             for (int i = 0; i < gpm.allRegions.Count; i++)
             {
                 Region target = gpm.allRegions[i];
                 if (target == null || target == currentRegion) continue;
 
                 int days = gpm.CalculateTravelDays(currentRegion, target);
+                bool sea = grid != null && currentRegion != null && grid.RequiresSeaCrossing(currentRegion.regionIndex, target.regionIndex);
                 string ownerStr = target.ownerPlayerID >= 0 ? $"P{target.ownerPlayerID + 1}" : L.T("Neutral", "Tarafsız");
-                AddRightActionRow($"{target.regionName} ({ownerStr}) | {L.T("ETA", "Varış")}: {days}{L.T("d", "g")}", L.T("Send", "Gönder"), isPlanning, () =>
+                string seaTag = sea ? L.T(" [Sea]", " [Deniz]") : "";
+
+                bool isAllyTarget = local != null && target.ownerPlayerID >= 0 && local.IsAlliedWith(gpm.GetPlayer(target.ownerPlayerID));
+                string btnLabel = isAllyTarget ? L.T("Reinforce", "Destek") : L.T("Attack", "Saldır");
+
+                AddRightActionRow($"{target.regionName} ({ownerStr}){seaTag} | {days}{L.T("d", "g")}", btnLabel, isPlanning, () =>
                 {
-                    if (gpm.TryDispatchGarrisonAttack(selectedSettlement, target, out string r))
+                    if (gpm.TryDispatchGarrisonAttack(selectedSettlement, target, selectedMarchRatio, out string r))
                     {
                         SetFeedback(L.T($"Army marching to {target.regionName} ({days}d).", $"{target.regionName} hedefine ordu çıktı ({days}g)."));
                         RefreshSidebars();
@@ -859,14 +954,25 @@ namespace ConquerorOfDimension.UI
             }
         }
 
+        private void AddRatioButton(Transform parent, string label, float ratio)
+        {
+            bool sel = Mathf.Approximately(selectedMarchRatio, ratio);
+            NotebookUITheme.CreateButton($"Ratio_{label}", parent, label, () =>
+            {
+                selectedMarchRatio = ratio;
+                RefreshRightSidebar();
+            }, 11f, sel ? NotebookUITheme.ButtonSelected : NotebookUITheme.ButtonNormal, sel ? Color.white : NotebookUITheme.InkBlack);
+        }
+
         private void PopulateDiplomacyTab(GamePhaseManager gpm, PlayerState local, bool isPlanning)
         {
             if (local == null) return;
 
             bool betrayal = RoomSettings.Instance != null && RoomSettings.Instance.allowBetrayal;
             string councilStr = local.HasBuildingAnywhere("council_hall") ? L.T("Yes", "Var") : L.T("No", "Yok");
-            string betrayalStr = betrayal ? L.T("Enabled", "Açık") : L.T("Disabled", "Kapalı");
-            AddRightInfoBox($"{L.T("Council Hall", "Meclis Binası")}: {councilStr} | {L.T("Betrayal", "İhanet")}: {betrayalStr}");
+            string tradeStr = local.HasBuildingAnywhere("trade_guild") ? L.T("Yes", "Var") : L.T("No", "Yok");
+            string betrayalStr = betrayal ? L.T("ON", "Açık") : L.T("OFF", "Kapalı");
+            AddRightInfoBox($"{L.T("Council", "Meclis")}: {councilStr} | {L.T("Trade", "Ticaret")}: {tradeStr} | {L.T("Betrayal", "İhanet")}: {betrayalStr}");
 
             for (int i = 0; i < gpm.Players.Count; i++)
             {
@@ -874,17 +980,72 @@ namespace ConquerorOfDimension.UI
                 if (other == local) continue;
 
                 bool allied = local.IsAlliedWith(other);
-                string btnTxt = allied ? L.T("Betray", "İhanet Et") : L.T("Ally", "İttifak");
-                string statusTxt = allied ? L.T("Allied", "Müttefik") : L.T("Hostile", "Düşman");
-                AddRightActionRow($"{other.displayName} — {statusTxt}", btnTxt, isPlanning, () =>
-                {
-                    if (gpm.TryToggleAllianceTreaty(other.playerId, out string r))
+                bool ceasefire = local.HasCeasefireWith(other);
+                string allyBtn = allied ? L.T("Betray", "İhanet") : L.T("Ally", "İttifak");
+                string truceBtn = ceasefire ? L.T("End Truce", "Boz") : L.T("Truce", "Ateşkes");
+                string statusTxt = allied ? L.T("Allied", "Müttefik") : (ceasefire ? L.T("Ceasefire", "Ateşkes") : L.T("Hostile", "Düşman"));
+
+                AddRightDoubleActionRow($"{other.displayName} ({statusTxt})", allyBtn, truceBtn, isPlanning,
+                    () =>
                     {
-                        SetFeedback(L.T($"Diplomacy updated with {other.displayName}.", $"{other.displayName} ile diplomasi güncellendi."));
-                        RefreshSidebars();
-                    }
-                    else SetFeedback(r);
-                });
+                        if (gpm.TryToggleAllianceTreaty(other.playerId, out string r))
+                        {
+                            SetFeedback(L.T($"Diplomacy updated with {other.displayName}.", $"{other.displayName} ile diplomasi güncellendi."));
+                            RefreshSidebars();
+                        }
+                        else SetFeedback(r);
+                    },
+                    () =>
+                    {
+                        if (gpm.TryToggleCeasefire(other.playerId, out string r))
+                        {
+                            SetFeedback(L.T($"Ceasefire updated with {other.displayName}.", $"{other.displayName} ile ateşkes güncellendi."));
+                            RefreshSidebars();
+                        }
+                        else SetFeedback(r);
+                    });
+
+                // Ticaret Locası varsa kaynak gönderimi
+                if (local.HasBuildingAnywhere("trade_guild"))
+                {
+                    AddRightDoubleActionRow($"{L.T("Trade to", "Ticaret")} P{other.playerId + 1}", "+50W", "+25G", isPlanning,
+                        () =>
+                        {
+                            if (gpm.TrySendTradeGift(other.playerId, ResourceType.Wood, 50, out string r)) SetFeedback(L.T("Sent 50 Wood.", "50 Odun gönderildi."));
+                            else SetFeedback(r);
+                        },
+                        () =>
+                        {
+                            if (gpm.TrySendTradeGift(other.playerId, ResourceType.Gold, 25, out string r)) SetFeedback(L.T("Sent 25 Gold.", "25 Altın gönderildi."));
+                            else SetFeedback(r);
+                        });
+                }
+            }
+        }
+
+        private static string TranslateCategory(BuildingCategory c)
+        {
+            switch (c)
+            {
+                case BuildingCategory.Economy: return L.T("Economy", "Ekonomi");
+                case BuildingCategory.Social: return L.T("Social", "Sosyal");
+                case BuildingCategory.Naval: return L.T("Naval", "Deniz");
+                case BuildingCategory.Military: return L.T("Military", "Askeri");
+                case BuildingCategory.Political: return L.T("Political", "Siyasi");
+                case BuildingCategory.ResourceConversion: return L.T("Convert", "Dönüşüm");
+                default: return c.ToString();
+            }
+        }
+
+        private static string TranslateUnitClass(UnitClass c)
+        {
+            switch (c)
+            {
+                case UnitClass.Infantry: return L.T("Infantry", "Yaya");
+                case UnitClass.Cavalry: return L.T("Cavalry", "Atlı");
+                case UnitClass.Ranged: return L.T("Ranged", "Menzilli");
+                case UnitClass.Machine: return L.T("Siege", "Makine");
+                default: return c.ToString();
             }
         }
 
@@ -955,7 +1116,7 @@ namespace ConquerorOfDimension.UI
             tmp.rectTransform.offsetMin = Vector2.zero;
             tmp.rectTransform.offsetMax = Vector2.zero;
 
-            Button b1 = NotebookUITheme.CreateButton("B1", row, btn1Label, onClick1, 11.5f);
+            Button b1 = NotebookUITheme.CreateButton("B1", row, btn1Label, onClick1, 11f);
             b1.interactable = interactable;
             RectTransform b1Rt = b1.GetComponent<RectTransform>();
             b1Rt.anchorMin = new Vector2(0.69f, 0.14f);
@@ -963,7 +1124,7 @@ namespace ConquerorOfDimension.UI
             b1Rt.offsetMin = Vector2.zero;
             b1Rt.offsetMax = Vector2.zero;
 
-            Button b2 = NotebookUITheme.CreateButton("B2", row, btn2Label, onClick2, 11.5f);
+            Button b2 = NotebookUITheme.CreateButton("B2", row, btn2Label, onClick2, 11f);
             b2.interactable = interactable;
             RectTransform b2Rt = b2.GetComponent<RectTransform>();
             b2Rt.anchorMin = new Vector2(0.85f, 0.14f);

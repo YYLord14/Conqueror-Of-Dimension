@@ -147,6 +147,33 @@ namespace ConquerorOfDimension.Simulation
             return adjacency.TryGetValue(regionIdxA, out HashSet<int> set) && set.Contains(regionIdxB);
         }
 
+        /// <summary>
+        /// İki bölge arasında deniz (Ocean) aşmadan kara/nehir üzerinden ulaşım olup olmadığını kontrol eder.
+        /// </summary>
+        public bool RequiresSeaCrossing(int regionIdxA, int regionIdxB)
+        {
+            if (regionIdxA < 0 || regionIdxB < 0 || regionIdxA == regionIdxB) return false;
+
+            HashSet<int> visited = new HashSet<int>();
+            Queue<int> q = new Queue<int>();
+            visited.Add(regionIdxA);
+            q.Enqueue(regionIdxA);
+
+            while (q.Count > 0)
+            {
+                int cur = q.Dequeue();
+                if (cur == regionIdxB) return false;
+
+                if (!adjacency.TryGetValue(cur, out HashSet<int> neighbors)) continue;
+                foreach (int n in neighbors)
+                {
+                    if (visited.Add(n)) q.Enqueue(n);
+                }
+            }
+
+            return true;
+        }
+
         public bool IsRegionAdjacentToPlayer(int candidateRegionIdx, int playerId)
         {
             if (!adjacency.TryGetValue(candidateRegionIdx, out HashSet<int> neighbors)) return false;

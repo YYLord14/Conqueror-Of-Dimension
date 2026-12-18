@@ -20,6 +20,7 @@ namespace ConquerorOfDimension.Simulation
 
         public List<SettlementInstance> settlements = new List<SettlementInstance>();
         public List<Army> armies = new List<Army>();
+        public Dictionary<ShipType, int> ships = new Dictionary<ShipType, int>();
         public Dictionary<int, HashSet<TreatyType>> treatiesByPlayer = new Dictionary<int, HashSet<TreatyType>>();
 
         public PlayerState(int playerId, int teamId, string displayName, ResourceBundle startingResources, int basePopulation)
@@ -64,6 +65,87 @@ namespace ConquerorOfDimension.Simulation
                 total += settlements[i].GetShipCapacityBonus();
             }
             return total;
+        }
+
+        public int GetShipCount(ShipType type)
+        {
+            return ships.TryGetValue(type, out int c) ? c : 0;
+        }
+
+        public int GetUsedShipSlots(Data.GameCatalogSO catalog)
+        {
+            if (catalog == null) return 0;
+            int used = 0;
+            foreach (var kvp in ships)
+            {
+                ShipDefinitionSO def = catalog.GetShip(kvp.Key);
+                if (def != null) used += def.shipSlotCost * kvp.Value;
+            }
+            return used;
+        }
+
+        public int GetTotalTroopTransportCapacity(Data.GameCatalogSO catalog)
+        {
+            if (catalog == null) return 0;
+            int cap = 0;
+            foreach (var kvp in ships)
+            {
+                ShipDefinitionSO def = catalog.GetShip(kvp.Key);
+                if (def != null) cap += def.troopCapacity * kvp.Value;
+            }
+            return cap;
+        }
+
+        public bool TryBuildShip(ShipDefinitionSO shipDef, Data.GameCatalogSO catalog, out string reason)
+        {
+            if (shipDef == null)
+            {
+                reason = L.T("Invalid ship definition.", "Geçersiz gemi tanımı.");
+                return false;
+            }
+
+            int totalCap = GetTotalShipCapacity();
+            int usedCap = GetUsedShipSlots(catalog);
+            if (totalCap <= 0)
+            {
+                reason = L.T("Build a Harbor, Pier, or Dock first.", "Önce Liman, İskele veya Rıhtım kurmalısınız.");
+                return false;
+            }
+
+            if (usedCap + shipDef.shipSlotCost > totalCap)
+            {
+                reason = L.T($"Not enough ship slots ({usedCap}/{totalCap}).", $"Yetersiz gemi kapasitesi ({usedCap}/{totalCap}).");
+                return false;
+            }
+
+            if (!resources.TrySpend(shipDef.buildCost))
+            {
+                reason = L.T("Insufficient resources for ship.", "Gemi için kaynak yetersiz.");
+                return false;
+            }
+
+            ships[shipDef.shipType] = GetShipCount(shipDef.shipType) + 1;
+            reason = string.Empty;
+            return true;
+        }
+
+        public bool TryRecruitCommander(int goldCost, out string reason)
+        {
+            if (!HasBuildingAnywhere("commander_guild"))
+            {
+                reason = L.T("Build a Commander Guild first.", "Önce Komutan Locası inşa etmelisiniz.");
+                return false;
+            }
+
+            if (!resources.TrySpend(new ResourceBundle(0, 0, 0, 0, goldCost)))
+            {
+                reason = L.T($"Need {goldCost} Gold to hire a Commander.", $"Komutan için {goldCost} Altın gerekli.");
+                return false;
+            }
+
+            unlockedCommanderSlots++;
+            reason = string.Empty;
+            return true;
         }
 
         public int GetTotalSoldierCount()
@@ -162,6 +244,13 @@ namespace ConquerorOfDimension.Simulation
             if (teamId == other.teamId) return true;
             return treatiesByPlayer.TryGetValue(other.playerId, out HashSet<TreatyType> treaties)
                 && treaties.Contains(TreatyType.Alliance);
+        }
+
+        public bool HasCeasefireWith(PlayerState other)
+        {
+            if (other == null) return false;
+            return treatiesByPlayer.TryGetValue(other.playerId, out HashSet<TreatyType> treaties)
+                && treaties.Contains(TreatyType.Ceasefire);
         }
 
         public void SetTreaty(int otherPlayerId, TreatyType treaty, bool active)

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using ConquerorOfDimension;
 using ConquerorOfDimension.Managers;
+using ConquerorOfDimension.Networking;
 using ConquerorOfDimension.Simulation;
 using ConquerorOfDimension.Visuals;
 
@@ -74,6 +75,35 @@ public class DraftManager : MonoBehaviour
     }
 
     public bool TrySelectRegion(Region region, out string reason)
+    {
+        if (isDraftFinished || region == null)
+        {
+            reason = string.Empty;
+            return false;
+        }
+
+        if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline)
+        {
+            if (GamePhaseManager.Instance != null && GamePhaseManager.Instance.LocalPlayerId != currentTurnPlayerID)
+            {
+                reason = L.T($"Wait for Player {currentTurnPlayerID + 1}'s turn!", $"Sıra Oyuncu {currentTurnPlayerID + 1}'de!");
+                return false;
+            }
+
+            NetworkGameBridge.Instance.SubmitAction(new NetActionPacket
+            {
+                type = (int)NetActionType.DraftSelect,
+                playerId = currentTurnPlayerID,
+                regionId = region.regionId
+            });
+            reason = string.Empty;
+            return true;
+        }
+
+        return ExecuteSelectRegionAuthoritative(region, out reason);
+    }
+
+    public bool ExecuteSelectRegionAuthoritative(Region region, out string reason)
     {
         if (isDraftFinished || region == null)
         {

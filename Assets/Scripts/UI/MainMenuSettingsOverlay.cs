@@ -31,10 +31,12 @@ namespace ConquerorOfDimension
         private static void AttachIfMainMenu(Scene scene)
         {
             if (scene.name != "MainManu") return;
+            // Yeni MainMenuNotebookUI sahnedeki tüm menü ve ayarları yönetir
+            if (FindObjectOfType<MainMenuNotebookUI>() != null) return;
             if (FindObjectOfType<MainMenuSettingsOverlay>() != null) return;
 
-            GameObject go = new GameObject("MainMenuSettingsOverlay");
-            go.AddComponent<MainMenuSettingsOverlay>();
+            GameObject go = new GameObject("MainMenuNotebookRoot");
+            go.AddComponent<MainMenuNotebookUI>();
         }
 
         private void Start()

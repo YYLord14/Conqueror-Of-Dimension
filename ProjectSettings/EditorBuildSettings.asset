@@ -11,16 +11,4 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/SampleScene.unity
     guid: 8c9cfa26abfee488c85f1582747f6a02
-  - enabled: 1
-    path: Assets/Scenes/Menu/About.unity
-    guid: 30b8bc7aee7971b44ac8ec3604c0e5e9
-  - enabled: 1
-    path: Assets/Scenes/Menu/Create New Room.unity
-    guid: e7c184afcbd55294a992a126b39113db
-  - enabled: 1
-    path: Assets/Scenes/Menu/Join the room.unity
-    guid: b41882dd764072d42828a4cf549d50fc
-  - enabled: 1
-    path: Assets/Scenes/Menu/Settings.unity
-    guid: 3683779b2f9d4614ea677e4fcb4a610c
   m_configObjects: {}

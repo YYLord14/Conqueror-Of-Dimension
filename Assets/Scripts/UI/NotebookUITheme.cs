@@ -162,6 +162,70 @@ namespace ConquerorOfDimension.UI
             return scrollRt;
         }
 
+        public static TMP_InputField CreateInputField(
+            string name,
+            Transform parent,
+            string placeholderText,
+            string initialValue = "",
+            float fontSize = 15f,
+            int charLimit = 0)
+        {
+            RectTransform rt = CreatePanel(name, parent, Color.white, true);
+            TMP_InputField input = rt.gameObject.AddComponent<TMP_InputField>();
+
+            GameObject textAreaGo = new GameObject("TextArea", typeof(RectTransform), typeof(RectMask2D));
+            RectTransform textArea = textAreaGo.GetComponent<RectTransform>();
+            textArea.SetParent(rt, false);
+            StretchFull(textArea, 6f);
+
+            TextMeshProUGUI placeholder = CreateText("Placeholder", textArea, placeholderText, fontSize, TextAlignmentOptions.MidlineLeft, new Color(0.5f, 0.5f, 0.52f, 0.8f));
+            StretchFull(placeholder.rectTransform, 0f);
+
+            TextMeshProUGUI textComp = CreateText("Text", textArea, initialValue, fontSize, TextAlignmentOptions.MidlineLeft, InkBlack);
+            StretchFull(textComp.rectTransform, 0f);
+
+            input.textViewport = textArea;
+            input.textComponent = textComp;
+            input.placeholder = placeholder;
+            input.text = initialValue;
+            if (charLimit > 0) input.characterLimit = charLimit;
+
+            return input;
+        }
+
+        public static Slider CreateSlider(string name, Transform parent, float minVal, float maxVal, float initialVal, UnityEngine.Events.UnityAction<float> onValueChanged)
+        {
+            RectTransform root = CreatePanel(name, parent, PanelMuted, true);
+            Slider slider = root.gameObject.AddComponent<Slider>();
+            slider.minValue = minVal;
+            slider.maxValue = maxVal;
+            slider.value = initialVal;
+
+            RectTransform fillArea = new GameObject("FillArea", typeof(RectTransform)).GetComponent<RectTransform>();
+            fillArea.SetParent(root, false);
+            StretchFull(fillArea, 4f);
+
+            RectTransform fill = CreatePanel("Fill", fillArea, InkBlack, false);
+            fill.anchorMin = Vector2.zero;
+            fill.anchorMax = Vector2.one;
+            fill.offsetMin = Vector2.zero;
+            fill.offsetMax = Vector2.zero;
+
+            RectTransform handleArea = new GameObject("HandleArea", typeof(RectTransform)).GetComponent<RectTransform>();
+            handleArea.SetParent(root, false);
+            StretchFull(handleArea, 4f);
+
+            RectTransform handle = CreatePanel("Handle", handleArea, Color.white, true);
+            handle.sizeDelta = new Vector2(18f, 0f);
+
+            slider.fillRect = fill;
+            slider.handleRect = handle;
+            slider.targetGraphic = handle.GetComponent<Image>();
+            if (onValueChanged != null) slider.onValueChanged.AddListener(onValueChanged);
+
+            return slider;
+        }
+
         public static void StretchFull(RectTransform rt, float padding = 0f)
         {
             rt.anchorMin = Vector2.zero;
