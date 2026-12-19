@@ -32,6 +32,9 @@ public class CameraController : MonoBehaviour
 
     private void Update()
     {
+        if (ConquerorOfDimension.UI.SettlementInteriorViewUI.IsOpen ||
+            ConquerorOfDimension.UI.CampaignRoutePlannerUI.IsOpen) return;
+
         HandleLeftMouseDrag();
         HandleRightMouseDrag();
         HandleKeyboardMovement();
@@ -106,6 +109,7 @@ public class CameraController : MonoBehaviour
 
     private void HandleKeyboardMovement()
     {
+        if (ConquerorOfDimension.UI.InGameChatManager.IsTyping) return;
         float x = Input.GetAxisRaw("Horizontal");
         float y = Input.GetAxisRaw("Vertical");
         if (Mathf.Approximately(x, 0f) && Mathf.Approximately(y, 0f)) return;

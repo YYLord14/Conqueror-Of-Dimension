@@ -43,6 +43,9 @@ namespace ConquerorOfDimension.Simulation
 
         public int stepCount;
         public int currentDistance;
+        public int initialAttackerSoldiers;
+        public int initialDefenderSoldiers;
+        public bool isWallSiegeOnly;
         public BattleOutcome outcome = BattleOutcome.Ongoing;
 
         public BattleState(
@@ -51,17 +54,23 @@ namespace ConquerorOfDimension.Simulation
             string settlementId,
             Army attackerArmy,
             Army defenderArmy,
-            List<WallSegmentInstance> walls = null)
+            List<WallSegmentInstance> walls = null,
+            bool isWallSiegeOnly = false)
         {
             this.battleId = battleId;
             this.regionId = regionId;
             this.settlementId = settlementId;
             this.attackerPlayerId = attackerArmy.ownerPlayerId;
-            this.defenderPlayerId = defenderArmy.ownerPlayerId;
+            this.defenderPlayerId = defenderArmy != null ? defenderArmy.ownerPlayerId : -1;
             this.attackerArmy = attackerArmy;
             this.defenderArmy = defenderArmy;
             this.walls = walls ?? new List<WallSegmentInstance>();
-            this.currentDistance = BattleSimulator.ComputeInitialDistance(attackerArmy.formation, defenderArmy.formation);
+            this.isWallSiegeOnly = isWallSiegeOnly;
+            this.initialAttackerSoldiers = attackerArmy != null ? attackerArmy.GetTotalSoldierCount() : 0;
+            this.initialDefenderSoldiers = defenderArmy != null ? defenderArmy.GetTotalSoldierCount() : 0;
+            this.currentDistance = BattleSimulator.ComputeInitialDistance(
+                attackerArmy.formation,
+                defenderArmy != null ? defenderArmy.formation : null);
         }
 
         public int GetRemainingWallHealth()
@@ -116,7 +125,9 @@ namespace ConquerorOfDimension.Simulation
 
             // Eşzamanlı adım: her iki tarafın o adım başındaki canlı birlik sayısı anlık alınır
             List<(UnitDefinitionSO def, int count)> attackerSnapshot = SnapshotAliveStacks(state.attackerArmy.formation);
-            List<(UnitDefinitionSO def, int count)> defenderSnapshot = SnapshotAliveStacks(state.defenderArmy.formation);
+            List<(UnitDefinitionSO def, int count)> defenderSnapshot = state.defenderArmy != null
+                ? SnapshotAliveStacks(state.defenderArmy.formation)
+                : new List<(UnitDefinitionSO, int)>();
 
             bool wallsStandingAtStepStart = state.GetRemainingWallHealth() > 0;
             bool anyUnitNeedsAdvance = false;
@@ -140,20 +151,20 @@ namespace ConquerorOfDimension.Simulation
 
                 if (wallsStandingAtStepStart)
                 {
-                    if (def.targetsOnlyWalls || def.siegeWallDamage > 0)
+                    // Yaya, Okçu ve Süvari duvarlara hasar veremez; yalnızca Makineler duvar/kapı yıkabilir!
+                    if (def.unitClass == UnitClass.Machine || def.targetsOnlyWalls || def.siegeWallDamage > 0)
                     {
                         int wallDmgPerUnit = def.siegeWallDamage > 0 ? def.siegeWallDamage : def.baseDamage;
                         totalWallDamage += ApplyDamageToWalls(state.walls, count * wallDmgPerUnit);
                         continue;
                     }
 
-                    if (def.range == 1)
+                    if (def.range == 1 || state.isWallSiegeOnly)
                     {
-                        // Yakın dövüş birimleri sur yıkılana kadar sura vurur
-                        totalWallDamage += ApplyDamageToWalls(state.walls, count * def.baseDamage);
+                        // Yakın dövüş birimleri (ve duvar kuşatmasında okçular/süvariler) surlara hasar veremez
                         continue;
                     }
-                    // Menzil 2+ okçular sur üzerinden savunmacı askerlere vurur
+                    // Menzil 2+ okçular yerleşke savaşında sur üzerinden savunmacı askerlere vurabilir
                 }
                 else if (def.targetsOnlyWalls)
                 {
@@ -161,6 +172,7 @@ namespace ConquerorOfDimension.Simulation
                     continue;
                 }
 
+                if (state.defenderArmy == null || defenderSnapshot.Count == 0) continue;
                 float rawDamage = count * def.baseDamage;
                 totalAttackerDamageToTroops += ApplyRawDamageToFormation(def, rawDamage, state.defenderArmy.formation);
             }
@@ -196,7 +208,7 @@ namespace ConquerorOfDimension.Simulation
             report.attackerDamageDealt = totalAttackerDamageToTroops;
             report.defenderDamageDealt = totalDefenderDamageToTroops;
             report.attackerRemainingSoldiers = state.attackerArmy.GetTotalSoldierCount();
-            report.defenderRemainingSoldiers = state.defenderArmy.GetTotalSoldierCount();
+            report.defenderRemainingSoldiers = state.defenderArmy != null ? state.defenderArmy.GetTotalSoldierCount() : 0;
             report.remainingWallHealth = state.GetRemainingWallHealth();
 
             state.outcome = EvaluateOutcome(state, report.attackerRemainingSoldiers, report.defenderRemainingSoldiers);
@@ -277,9 +289,26 @@ namespace ConquerorOfDimension.Simulation
 
         private static BattleOutcome EvaluateOutcome(BattleState state, int attackerCount, int defenderCount)
         {
+            if (state.isWallSiegeOnly)
+            {
+                if (state.GetRemainingWallHealth() <= 0) return BattleOutcome.AttackerWon;
+                if (attackerCount <= 0 || !HasWallDamagingMachine(state.attackerArmy.formation))
+                    return BattleOutcome.DefenderWon;
+                if (state.stepCount >= MaxBattleSteps) return BattleOutcome.DefenderWon;
+                return BattleOutcome.Ongoing;
+            }
+
             if (attackerCount <= 0 && defenderCount <= 0) return BattleOutcome.Draw;
             if (defenderCount <= 0) return BattleOutcome.AttackerWon;
             if (attackerCount <= 0) return BattleOutcome.DefenderWon;
+
+            // Sur ayaktayken saldıranın ne makinesi ne menzilli askeri varsa sur aşılamaz
+            if (state.GetRemainingWallHealth() > 0 &&
+                !HasWallDamagingMachine(state.attackerArmy.formation) &&
+                !HasRangedUnit(state.attackerArmy.formation))
+            {
+                return BattleOutcome.DefenderWon;
+            }
 
             // Saldıran tarafta yalnızca sura vuran (Koçbaşı vb.) birimler kaldıysa ve sur yoksa savaşamazlar
             if (state.GetRemainingWallHealth() <= 0 && !HasTroopDamagingUnit(state.attackerArmy.formation))
@@ -293,6 +322,29 @@ namespace ConquerorOfDimension.Simulation
             }
 
             return BattleOutcome.Ongoing;
+        }
+
+        private static bool HasWallDamagingMachine(List<UnitStack> formation)
+        {
+            if (formation == null) return false;
+            for (int i = 0; i < formation.Count; i++)
+            {
+                UnitDefinitionSO d = formation[i].definition;
+                if (formation[i].IsAlive && d != null && (d.unitClass == UnitClass.Machine || d.targetsOnlyWalls || d.siegeWallDamage > 0))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool HasRangedUnit(List<UnitStack> formation)
+        {
+            if (formation == null) return false;
+            for (int i = 0; i < formation.Count; i++)
+            {
+                if (formation[i].IsAlive && formation[i].definition != null && formation[i].definition.range >= 2)
+                    return true;
+            }
+            return false;
         }
 
         private static bool HasTroopDamagingUnit(List<UnitStack> formation)

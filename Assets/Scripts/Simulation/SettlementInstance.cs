@@ -55,7 +55,9 @@ namespace ConquerorOfDimension.Simulation
             int originX,
             int originY,
             bool hasRiverAccess,
-            bool hasCoastAccess)
+            bool hasCoastAccess,
+            int overrideWidth = -1,
+            int overrideHeight = -1)
         {
             this.settlementId = settlementId;
             this.ownerPlayerId = ownerPlayerId;
@@ -63,8 +65,8 @@ namespace ConquerorOfDimension.Simulation
             this.definition = definition;
             this.originX = originX;
             this.originY = originY;
-            this.width = definition != null ? definition.gridWidth : 2;
-            this.height = definition != null ? definition.gridHeight : 2;
+            this.width = overrideWidth > 0 ? overrideWidth : (definition != null ? definition.gridWidth : 2);
+            this.height = overrideHeight > 0 ? overrideHeight : (definition != null ? definition.gridHeight : 2);
             this.hasRiverAccess = hasRiverAccess;
             this.hasCoastAccess = hasCoastAccess;
             this.garrison = new Army($"garrison_{settlementId}", ownerPlayerId, "Garnizon", regionId);
@@ -106,10 +108,18 @@ namespace ConquerorOfDimension.Simulation
                 return false;
             }
 
+            if ((building.buildingId == "fishing_ship" || building.buildingId == "whaling_ship") &&
+                (definition == null || definition.settlementType != SettlementType.Harbor))
+            {
+                reason = L.T($"{bName} can only be built inside a Harbor!",
+                    $"{bName} yalnızca Liman yerleşkesinde üretilebilir!");
+                return false;
+            }
+
             if (availableWorkers < building.requiredWorkers)
             {
-                reason = L.T($"Not enough idle population! Need: {building.requiredWorkers}, Available: {availableWorkers}.",
-                    $"Yetersiz boş nüfus! Gereken: {building.requiredWorkers}, Mevcut boş: {availableWorkers}.");
+                reason = L.T($"Not enough local idle population in {sName}! Need: {building.requiredWorkers}, Available: {availableWorkers}.",
+                    $"{sName} yerleşkesinde yeterli boş nüfus yok! Gereken: {building.requiredWorkers}, Mevcut boş: {availableWorkers}.");
                 return false;
             }
 
@@ -175,6 +185,10 @@ namespace ConquerorOfDimension.Simulation
             }
             return total;
         }
+
+        public int GetLocalPopulation() => GetPopulationBonus();
+
+        public int GetAvailableLocalWorkers() => Mathf.Max(0, GetLocalPopulation() - GetTotalRequiredWorkers());
 
         public int GetShipCapacityBonus()
         {

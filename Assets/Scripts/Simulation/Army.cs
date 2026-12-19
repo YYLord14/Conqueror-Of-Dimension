@@ -79,6 +79,8 @@ namespace ConquerorOfDimension.Simulation
         public string targetRegionId;
         public bool isMarching;
         public int remainingTravelDays;
+        public string blockingWallId;
+        public bool viaSea;
         public List<string> routeRegionIds = new List<string>();
 
         [Header("Öncelik Sırasına Göre Dizilmiş Birlikler (0 = En Ön)")]

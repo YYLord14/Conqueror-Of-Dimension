@@ -22,6 +22,8 @@ namespace ConquerorOfDimension.Simulation
         public List<Army> armies = new List<Army>();
         public Dictionary<ShipType, int> ships = new Dictionary<ShipType, int>();
         public Dictionary<int, HashSet<TreatyType>> treatiesByPlayer = new Dictionary<int, HashSet<TreatyType>>();
+        public HashSet<string> approvedBridgeIds = new HashSet<string>();
+        public HashSet<string> approvedGateIds = new HashSet<string>();
 
         public PlayerState(int playerId, int teamId, string displayName, ResourceBundle startingResources, int basePopulation)
         {
@@ -37,7 +39,7 @@ namespace ConquerorOfDimension.Simulation
             int total = basePopulation;
             for (int i = 0; i < settlements.Count; i++)
             {
-                total += settlements[i].GetPopulationBonus();
+                total += settlements[i].GetLocalPopulation();
             }
             return total;
         }
@@ -54,7 +56,12 @@ namespace ConquerorOfDimension.Simulation
 
         public int GetAvailableWorkers()
         {
-            return Mathf.Max(0, GetTotalPopulation() - GetUsedWorkers());
+            int total = basePopulation;
+            for (int i = 0; i < settlements.Count; i++)
+            {
+                total += settlements[i].GetAvailableLocalWorkers();
+            }
+            return Mathf.Max(0, total);
         }
 
         public int GetTotalShipCapacity()
@@ -198,7 +205,7 @@ namespace ConquerorOfDimension.Simulation
                 return false;
             }
 
-            if (!settlement.CanAddBuilding(building, GetAvailableWorkers(), out reason))
+            if (!settlement.CanAddBuilding(building, settlement.GetAvailableLocalWorkers(), out reason))
             {
                 return false;
             }
@@ -251,6 +258,14 @@ namespace ConquerorOfDimension.Simulation
             if (other == null) return false;
             return treatiesByPlayer.TryGetValue(other.playerId, out HashSet<TreatyType> treaties)
                 && treaties.Contains(TreatyType.Ceasefire);
+        }
+
+        public bool HasMilitaryAccessTo(PlayerState other)
+        {
+            if (other == null) return false;
+            if (IsAlliedWith(other)) return true;
+            return treatiesByPlayer.TryGetValue(other.playerId, out HashSet<TreatyType> treaties)
+                && treaties.Contains(TreatyType.MilitaryAccess);
         }
 
         public void SetTreaty(int otherPlayerId, TreatyType treaty, bool active)

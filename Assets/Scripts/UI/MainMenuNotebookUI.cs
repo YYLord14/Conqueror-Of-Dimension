@@ -34,6 +34,7 @@ namespace ConquerorOfDimension.UI
 
         // Home
         private TMP_InputField playerNameInput;
+        private TextMeshProUGUI playerNamePlaceholder;
         private TextMeshProUGUI homeSubtitleText;
         private TextMeshProUGUI[] homeButtonLabels = new TextMeshProUGUI[5];
 
@@ -43,6 +44,7 @@ namespace ConquerorOfDimension.UI
         private bool createAllowBetrayal = false;
         private int createDayMinutes = 5;
         private int createDraftRegions = 4;
+        private MapPreset createMapPreset = MapPreset.TwinContinents16;
 
         private TextMeshProUGUI createTitleText;
         private TextMeshProUGUI createPlayersValueText;
@@ -50,13 +52,22 @@ namespace ConquerorOfDimension.UI
         private TextMeshProUGUI createBetrayalValueText;
         private TextMeshProUGUI createDurationValueText;
         private TextMeshProUGUI createDraftValueText;
+        private TextMeshProUGUI mapSectionHeaderText;
+        private TextMeshProUGUI mapNameValueText;
+        private TextMeshProUGUI mapDetailsText;
+        private RawImage mapPreviewImage;
+        private readonly Dictionary<MapPreset, Texture2D> mapPreviewCache = new Dictionary<MapPreset, Texture2D>();
+        private TextMeshProUGUI startResourcesHeaderText;
         private TMP_InputField woodInput, foodInput, stoneInput, ironInput, goldInput, popInput;
         private TextMeshProUGUI createStatusText;
+        private TextMeshProUGUI createBackLabel, createOfflineLabel, createOnlineLabel;
 
         // Join Room
         private TextMeshProUGUI joinTitleText;
         private TMP_InputField joinCodeInput;
+        private TextMeshProUGUI joinCodePlaceholder;
         private TextMeshProUGUI joinStatusText;
+        private TextMeshProUGUI joinBackLabel, joinSubmitLabel;
 
         // Lobby
         private TextMeshProUGUI lobbyTitleText;
@@ -64,6 +75,7 @@ namespace ConquerorOfDimension.UI
         private TextMeshProUGUI lobbySettingsSummaryText;
         private TextMeshProUGUI lobbyPlayersListText;
         private TextMeshProUGUI lobbyStatusText;
+        private TextMeshProUGUI lobbyCopyLabel, lobbyLeaveLabel;
         private Button lobbyStartMatchBtn;
         private TextMeshProUGUI lobbyStartMatchLabel;
 
@@ -75,6 +87,10 @@ namespace ConquerorOfDimension.UI
         private TextMeshProUGUI langLabelText;
         private Button langEnBtn;
         private Button langTrBtn;
+        private TextMeshProUGUI settingsBackLabel;
+
+        // About
+        private TextMeshProUGUI aboutBackLabel;
 
         private void Awake()
         {
@@ -106,15 +122,19 @@ namespace ConquerorOfDimension.UI
                 OnlineSessionManager.Instance.OnLobbyUpdated -= RefreshLobbyUI;
                 OnlineSessionManager.Instance.OnStatusChanged -= OnOnlineStatusChanged;
             }
+            foreach (var kvp in mapPreviewCache)
+            {
+                if (kvp.Value != null) Destroy(kvp.Value);
+            }
+            mapPreviewCache.Clear();
         }
 
         private void Update()
         {
-            // Arka plan kareli kağıt dokusunu ekran oranına göre net tut
             if (paperBackground != null)
             {
                 float aspect = Screen.width / Mathf.Max(1f, (float)Screen.height);
-                paperBackground.uvRect = new Rect(0f, 0f, 16f * aspect, 16f);
+                paperBackground.uvRect = new Rect(0f, 0f, 18f * aspect, 18f);
             }
         }
 
@@ -134,7 +154,6 @@ namespace ConquerorOfDimension.UI
                 if (go != null) go.SetActive(false);
             }
 
-            // Kameralar üst objesini kapatma; yalnızca 1 ana kamerayı açık bırak
             GameObject camRoot = GameObject.Find("Kameralar");
             if (camRoot != null) camRoot.SetActive(true);
 
@@ -185,7 +204,6 @@ namespace ConquerorOfDimension.UI
         {
             menuCanvas = NotebookUITheme.EnsureOverlayCanvas("NotebookMainMenuCanvas", 40);
 
-            // Tam ekran kareli kağıt arka planı
             GameObject bgGo = new GameObject("GraphPaperBackground", typeof(RectTransform), typeof(RawImage));
             RectTransform bgRt = bgGo.GetComponent<RectTransform>();
             bgRt.SetParent(menuCanvas.transform, false);
@@ -204,34 +222,27 @@ namespace ConquerorOfDimension.UI
 
         private void BuildHomePage()
         {
-            homePanel = CreateCenteredCard("HomePanel", 0.30f, 0.14f, 0.70f, 0.88f);
+            homePanel = CreateCenteredCard("HomePanel", 0.28f, 0.12f, 0.72f, 0.88f);
 
-            TextMeshProUGUI title = NotebookUITheme.CreateText("GameTitle", homePanel, "CONQUEROR OF DIMENSION", 30f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
-            title.rectTransform.anchorMin = new Vector2(0.05f, 0.82f);
-            title.rectTransform.anchorMax = new Vector2(0.95f, 0.96f);
-            title.rectTransform.offsetMin = Vector2.zero;
-            title.rectTransform.offsetMax = Vector2.zero;
+            RectTransform banner = NotebookUITheme.CreatePanel("TitleBanner", homePanel, NotebookUITheme.HeaderDark, false);
+            SetAnchors(banner, 0.03f, 0.82f, 0.97f, 0.97f);
 
-            homeSubtitleText = NotebookUITheme.CreateText("Subtitle", homePanel, "", 14f, TextAlignmentOptions.Center, NotebookUITheme.SlateGray);
-            homeSubtitleText.rectTransform.anchorMin = new Vector2(0.05f, 0.75f);
-            homeSubtitleText.rectTransform.anchorMax = new Vector2(0.95f, 0.83f);
-            homeSubtitleText.rectTransform.offsetMin = Vector2.zero;
-            homeSubtitleText.rectTransform.offsetMax = Vector2.zero;
+            TextMeshProUGUI title = NotebookUITheme.CreateText("GameTitle", banner, "CONQUEROR OF DIMENSION", 30f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+            NotebookUITheme.StretchFull(title.rectTransform, 6f);
+
+            homeSubtitleText = NotebookUITheme.CreateText("Subtitle", homePanel, "", 15f, TextAlignmentOptions.Center, NotebookUITheme.SlateGray, FontStyles.Bold);
+            SetAnchors(homeSubtitleText.rectTransform, 0.05f, 0.74f, 0.95f, 0.81f);
 
             string savedName = PlayerPrefs.GetString("COD_PlayerName", "Commander");
-            playerNameInput = NotebookUITheme.CreateInputField("PlayerNameInput", homePanel, "Commander Name...", savedName, 15f, 18);
-            RectTransform pnRt = playerNameInput.GetComponent<RectTransform>();
-            pnRt.anchorMin = new Vector2(0.16f, 0.64f);
-            pnRt.anchorMax = new Vector2(0.84f, 0.72f);
-            pnRt.offsetMin = Vector2.zero;
-            pnRt.offsetMax = Vector2.zero;
+            playerNameInput = NotebookUITheme.CreateInputField("PlayerNameInput", homePanel, "Commander Name...", savedName, 17f, 18);
+            playerNamePlaceholder = playerNameInput.placeholder as TextMeshProUGUI;
+            SetAnchors(playerNameInput.GetComponent<RectTransform>(), 0.15f, 0.64f, 0.85f, 0.72f);
             playerNameInput.onEndEdit.AddListener(v =>
             {
                 PlayerPrefs.SetString("COD_PlayerName", string.IsNullOrWhiteSpace(v) ? "Commander" : v.Trim());
                 PlayerPrefs.Save();
             });
 
-            string[] defaultNames = { "Create New Room", "Join Room", "Settings", "About", "Exit" };
             Action[] actions =
             {
                 () => ShowPage(MenuPage.CreateRoom),
@@ -247,163 +258,208 @@ namespace ConquerorOfDimension.UI
                 float yTop = 0.60f - idx * 0.112f;
                 float yBot = yTop - 0.092f;
                 bool isPrimary = (idx == 0);
-                Button btn = NotebookUITheme.CreateButton($"MenuBtn_{idx}", homePanel, defaultNames[idx], () => actions[idx].Invoke(), 17f,
+                Button btn = NotebookUITheme.CreateButton($"MenuBtn_{idx}", homePanel, "", () => actions[idx].Invoke(), 18f,
                     isPrimary ? NotebookUITheme.ButtonSelected : NotebookUITheme.ButtonNormal,
                     isPrimary ? Color.white : NotebookUITheme.InkBlack);
-                RectTransform rt = btn.GetComponent<RectTransform>();
-                rt.anchorMin = new Vector2(0.16f, yBot);
-                rt.anchorMax = new Vector2(0.84f, yTop);
-                rt.offsetMin = Vector2.zero;
-                rt.offsetMax = Vector2.zero;
+                SetAnchors(btn.GetComponent<RectTransform>(), 0.15f, yBot, 0.85f, yTop);
                 homeButtonLabels[idx] = btn.GetComponentInChildren<TextMeshProUGUI>();
             }
         }
 
         private void BuildCreateRoomPage()
         {
-            createPanel = CreateCenteredCard("CreateRoomPanel", 0.20f, 0.08f, 0.80f, 0.92f);
+            createPanel = CreateCenteredCard("CreateRoomPanel", 0.10f, 0.05f, 0.90f, 0.95f);
 
-            createTitleText = NotebookUITheme.CreateText("CreateTitle", createPanel, "CREATE NEW ROOM", 24f, TextAlignmentOptions.Center, style: FontStyles.Bold);
-            SetAnchors(createTitleText.rectTransform, 0.05f, 0.88f, 0.95f, 0.97f);
+            RectTransform banner = NotebookUITheme.CreatePanel("CreateBanner", createPanel, NotebookUITheme.HeaderDark, false);
+            SetAnchors(banner, 0.02f, 0.89f, 0.98f, 0.975f);
+            createTitleText = NotebookUITheme.CreateText("CreateTitle", banner, "", 24f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+            NotebookUITheme.StretchFull(createTitleText.rectTransform, 4f);
 
-            // Seçenek Satırları
-            createPlayersValueText = AddStepperRow(createPanel, 0.78f,
-                () => L.T("Players", "Oyuncu Sayısı"),
+            createPlayersValueText = AddStepperRow(createPanel, 0.79f,
+                () => L.T("Players", "Oyuncular"),
                 () => { createPlayerCount = createPlayerCount <= 2 ? 8 : createPlayerCount - 1; RefreshCreateRoomValues(); },
-                () => { createPlayerCount = createPlayerCount >= 8 ? 2 : createPlayerCount + 1; RefreshCreateRoomValues(); });
+                () => { createPlayerCount = createPlayerCount >= 8 ? 2 : createPlayerCount + 1; RefreshCreateRoomValues(); },
+                0.03f, 0.56f);
 
-            createAllianceValueText = AddStepperRow(createPanel, 0.69f,
+            createAllianceValueText = AddStepperRow(createPanel, 0.70f,
                 () => L.T("Alliance Mode", "İttifak Modu"),
                 () => CycleAlliance(-1),
-                () => CycleAlliance(+1));
+                () => CycleAlliance(+1),
+                0.03f, 0.56f);
 
-            createBetrayalValueText = AddStepperRow(createPanel, 0.60f,
-                () => L.T("Allow Betrayal", "İhanet Olsun mu?"),
+            createBetrayalValueText = AddStepperRow(createPanel, 0.61f,
+                () => L.T("Allow Betrayal", "İhanet İzni"),
                 () => { createAllowBetrayal = !createAllowBetrayal; RefreshCreateRoomValues(); },
-                () => { createAllowBetrayal = !createAllowBetrayal; RefreshCreateRoomValues(); });
+                () => { createAllowBetrayal = !createAllowBetrayal; RefreshCreateRoomValues(); },
+                0.03f, 0.56f);
 
-            createDurationValueText = AddStepperRow(createPanel, 0.51f,
+            createDurationValueText = AddStepperRow(createPanel, 0.52f,
                 () => L.T("Day Duration", "Gün Süresi"),
                 () => { createDayMinutes = createDayMinutes <= 1 ? 10 : createDayMinutes - 1; RefreshCreateRoomValues(); },
-                () => { createDayMinutes = createDayMinutes >= 10 ? 1 : createDayMinutes + 1; RefreshCreateRoomValues(); });
+                () => { createDayMinutes = createDayMinutes >= 10 ? 1 : createDayMinutes + 1; RefreshCreateRoomValues(); },
+                0.03f, 0.56f);
 
-            createDraftValueText = AddStepperRow(createPanel, 0.42f,
+            createDraftValueText = AddStepperRow(createPanel, 0.43f,
                 () => L.T("Draft Regions / Player", "Kişi Başı Bölge"),
                 () => { createDraftRegions = createDraftRegions <= 2 ? 8 : createDraftRegions - 1; RefreshCreateRoomValues(); },
-                () => { createDraftRegions = createDraftRegions >= 8 ? 2 : createDraftRegions + 1; RefreshCreateRoomValues(); });
+                () => { createDraftRegions = createDraftRegions >= 8 ? 2 : createDraftRegions + 1; RefreshCreateRoomValues(); },
+                0.03f, 0.56f);
 
-            // Başlangıç Kaynakları Satırı
-            TextMeshProUGUI resLbl = NotebookUITheme.CreateText("StartResLbl", createPanel, "Starting Resources (Wood / Food / Stone / Iron / Gold / Pop):", 13.5f, TextAlignmentOptions.MidlineLeft, NotebookUITheme.InkBlack, FontStyles.Bold);
-            SetAnchors(resLbl.rectTransform, 0.05f, 0.34f, 0.95f, 0.40f);
+            // Sağ Sütun: Harita Seçimi ve Küçük Önizleme Görseli
+            RectTransform mapCard = NotebookUITheme.CreatePanel("MapSelectionCard", createPanel, NotebookUITheme.CardSurface, true);
+            SetAnchors(mapCard, 0.58f, 0.43f, 0.97f, 0.865f);
 
-            woodInput = CreateLabeledInput(createPanel, "W", "300", 0.05f, 0.25f, 0.19f, 0.33f);
-            foodInput = CreateLabeledInput(createPanel, "F", "300", 0.205f, 0.25f, 0.345f, 0.33f);
-            stoneInput = CreateLabeledInput(createPanel, "S", "150", 0.36f, 0.25f, 0.50f, 0.33f);
-            ironInput = CreateLabeledInput(createPanel, "I", "0", 0.515f, 0.25f, 0.655f, 0.33f);
-            goldInput = CreateLabeledInput(createPanel, "G", "50", 0.67f, 0.25f, 0.805f, 0.33f);
-            popInput = CreateLabeledInput(createPanel, "Pop", "10", 0.82f, 0.25f, 0.95f, 0.33f);
+            mapSectionHeaderText = NotebookUITheme.CreateText("MapSecHdr", mapCard, "", 16f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            SetAnchors(mapSectionHeaderText.rectTransform, 0.04f, 0.86f, 0.96f, 0.97f);
 
-            createStatusText = NotebookUITheme.CreateText("CreateStatus", createPanel, "", 13f, TextAlignmentOptions.Center, NotebookUITheme.SlateGray);
-            SetAnchors(createStatusText.rectTransform, 0.05f, 0.16f, 0.95f, 0.23f);
+            RectTransform previewBox = NotebookUITheme.CreatePanel("MapPreviewBox", mapCard, new Color(0.18f, 0.28f, 0.38f, 1f), true);
+            SetAnchors(previewBox, 0.06f, 0.36f, 0.94f, 0.85f);
 
-            Button backBtn = NotebookUITheme.CreateButton("CreateBackBtn", createPanel, "Back", () => ShowPage(MenuPage.Home), 15f);
-            SetAnchors(backBtn.GetComponent<RectTransform>(), 0.05f, 0.04f, 0.26f, 0.14f);
+            GameObject rawGo = new GameObject("MapPreviewRaw", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
+            rawGo.transform.SetParent(previewBox, false);
+            RectTransform rawRt = rawGo.GetComponent<RectTransform>();
+            NotebookUITheme.StretchFull(rawRt, 4f);
+            mapPreviewImage = rawGo.GetComponent<RawImage>();
+            AspectRatioFitter arf = rawGo.GetComponent<AspectRatioFitter>();
+            arf.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            arf.aspectRatio = (float)NotebookMapBuilder.GridWidth / NotebookMapBuilder.GridHeight;
 
-            Button offlineBtn = NotebookUITheme.CreateButton("OfflineTestBtn", createPanel, "Offline / Solo Test", OnOfflineTestClicked, 14f);
-            SetAnchors(offlineBtn.GetComponent<RectTransform>(), 0.28f, 0.04f, 0.58f, 0.14f);
+            Button prevMapBtn = NotebookUITheme.CreateButton("PrevMapBtn", mapCard, "<", () => CycleMap(-1), 18f);
+            SetAnchors(prevMapBtn.GetComponent<RectTransform>(), 0.04f, 0.17f, 0.15f, 0.32f);
 
-            Button hostOnlineBtn = NotebookUITheme.CreateButton("HostOnlineBtn", createPanel, "Create Online Room", OnCreateOnlineRoomClicked, 15f,
+            mapNameValueText = NotebookUITheme.CreateText("MapNameVal", mapCard, "", 15f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            SetAnchors(mapNameValueText.rectTransform, 0.16f, 0.17f, 0.84f, 0.32f);
+
+            Button nextMapBtn = NotebookUITheme.CreateButton("NextMapBtn", mapCard, ">", () => CycleMap(+1), 18f);
+            SetAnchors(nextMapBtn.GetComponent<RectTransform>(), 0.85f, 0.17f, 0.96f, 0.32f);
+
+            mapDetailsText = NotebookUITheme.CreateText("MapDetails", mapCard, "", 14f, TextAlignmentOptions.Center, NotebookUITheme.SlateGray, FontStyles.Bold);
+            SetAnchors(mapDetailsText.rectTransform, 0.04f, 0.03f, 0.96f, 0.16f);
+
+            startResourcesHeaderText = NotebookUITheme.CreateText("StartResLbl", createPanel, "", 15f, TextAlignmentOptions.MidlineLeft, NotebookUITheme.InkBlack, FontStyles.Bold);
+            SetAnchors(startResourcesHeaderText.rectTransform, 0.03f, 0.34f, 0.97f, 0.40f);
+
+            woodInput = CreateLabeledInput(createPanel, "Wood", "300", 0.03f, 0.24f, 0.175f, 0.33f);
+            foodInput = CreateLabeledInput(createPanel, "Food", "300", 0.19f, 0.24f, 0.335f, 0.33f);
+            stoneInput = CreateLabeledInput(createPanel, "Stone", "150", 0.35f, 0.24f, 0.495f, 0.33f);
+            ironInput = CreateLabeledInput(createPanel, "Iron", "0", 0.51f, 0.24f, 0.655f, 0.33f);
+            goldInput = CreateLabeledInput(createPanel, "Gold", "50", 0.67f, 0.24f, 0.815f, 0.33f);
+            popInput = CreateLabeledInput(createPanel, "Pop", "10", 0.83f, 0.24f, 0.97f, 0.33f);
+
+            createStatusText = NotebookUITheme.CreateText("CreateStatus", createPanel, "", 14f, TextAlignmentOptions.Center, NotebookUITheme.SlateGray);
+            SetAnchors(createStatusText.rectTransform, 0.03f, 0.15f, 0.97f, 0.22f);
+
+            Button backBtn = NotebookUITheme.CreateButton("CreateBackBtn", createPanel, "", () => ShowPage(MenuPage.Home), 16f);
+            createBackLabel = backBtn.GetComponentInChildren<TextMeshProUGUI>();
+            SetAnchors(backBtn.GetComponent<RectTransform>(), 0.03f, 0.04f, 0.25f, 0.135f);
+
+            Button offlineBtn = NotebookUITheme.CreateButton("OfflineTestBtn", createPanel, "", OnOfflineTestClicked, 15f);
+            createOfflineLabel = offlineBtn.GetComponentInChildren<TextMeshProUGUI>();
+            SetAnchors(offlineBtn.GetComponent<RectTransform>(), 0.27f, 0.04f, 0.58f, 0.135f);
+
+            Button hostOnlineBtn = NotebookUITheme.CreateButton("HostOnlineBtn", createPanel, "", OnCreateOnlineRoomClicked, 16f,
                 NotebookUITheme.ButtonSelected, Color.white);
-            SetAnchors(hostOnlineBtn.GetComponent<RectTransform>(), 0.60f, 0.04f, 0.95f, 0.14f);
+            createOnlineLabel = hostOnlineBtn.GetComponentInChildren<TextMeshProUGUI>();
+            SetAnchors(hostOnlineBtn.GetComponent<RectTransform>(), 0.60f, 0.04f, 0.97f, 0.135f);
         }
 
         private void BuildJoinRoomPage()
         {
-            joinPanel = CreateCenteredCard("JoinRoomPanel", 0.28f, 0.24f, 0.72f, 0.76f);
+            joinPanel = CreateCenteredCard("JoinRoomPanel", 0.26f, 0.22f, 0.74f, 0.78f);
 
-            joinTitleText = NotebookUITheme.CreateText("JoinTitle", joinPanel, "JOIN ROOM", 26f, TextAlignmentOptions.Center, style: FontStyles.Bold);
-            SetAnchors(joinTitleText.rectTransform, 0.05f, 0.78f, 0.95f, 0.94f);
+            RectTransform banner = NotebookUITheme.CreatePanel("JoinBanner", joinPanel, NotebookUITheme.HeaderDark, false);
+            SetAnchors(banner, 0.03f, 0.78f, 0.97f, 0.95f);
+            joinTitleText = NotebookUITheme.CreateText("JoinTitle", banner, "", 25f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+            NotebookUITheme.StretchFull(joinTitleText.rectTransform, 4f);
 
-            joinCodeInput = NotebookUITheme.CreateInputField("JoinCodeInput", joinPanel, "Enter 5-6 character code (e.g. X7K9P2)", "", 20f, 8);
-            SetAnchors(joinCodeInput.GetComponent<RectTransform>(), 0.12f, 0.52f, 0.88f, 0.68f);
+            joinCodeInput = NotebookUITheme.CreateInputField("JoinCodeInput", joinPanel, "", "", 21f, 8);
+            joinCodePlaceholder = joinCodeInput.placeholder as TextMeshProUGUI;
+            SetAnchors(joinCodeInput.GetComponent<RectTransform>(), 0.10f, 0.50f, 0.90f, 0.68f);
             joinCodeInput.onValueChanged.AddListener(val =>
             {
                 string upper = val.ToUpperInvariant();
                 if (upper != val) joinCodeInput.text = upper;
             });
 
-            joinStatusText = NotebookUITheme.CreateText("JoinStatus", joinPanel, "", 13.5f, TextAlignmentOptions.Center, NotebookUITheme.SlateGray);
-            SetAnchors(joinStatusText.rectTransform, 0.08f, 0.34f, 0.92f, 0.48f);
+            joinStatusText = NotebookUITheme.CreateText("JoinStatus", joinPanel, "", 14.5f, TextAlignmentOptions.Center, NotebookUITheme.SlateGray);
+            SetAnchors(joinStatusText.rectTransform, 0.08f, 0.32f, 0.92f, 0.47f);
 
-            Button backBtn = NotebookUITheme.CreateButton("JoinBackBtn", joinPanel, "Back", () => ShowPage(MenuPage.Home), 15f);
+            Button backBtn = NotebookUITheme.CreateButton("JoinBackBtn", joinPanel, "", () => ShowPage(MenuPage.Home), 16f);
+            joinBackLabel = backBtn.GetComponentInChildren<TextMeshProUGUI>();
             SetAnchors(backBtn.GetComponent<RectTransform>(), 0.08f, 0.10f, 0.36f, 0.26f);
 
-            Button joinBtn = NotebookUITheme.CreateButton("JoinSubmitBtn", joinPanel, "Join Online Room", OnJoinOnlineRoomClicked, 16f,
+            Button joinBtn = NotebookUITheme.CreateButton("JoinSubmitBtn", joinPanel, "", OnJoinOnlineRoomClicked, 17f,
                 NotebookUITheme.ButtonSelected, Color.white);
+            joinSubmitLabel = joinBtn.GetComponentInChildren<TextMeshProUGUI>();
             SetAnchors(joinBtn.GetComponent<RectTransform>(), 0.40f, 0.10f, 0.92f, 0.26f);
         }
 
         private void BuildLobbyPage()
         {
-            lobbyPanel = CreateCenteredCard("LobbyPanel", 0.22f, 0.12f, 0.78f, 0.88f);
+            lobbyPanel = CreateCenteredCard("LobbyPanel", 0.20f, 0.10f, 0.80f, 0.90f);
 
-            lobbyTitleText = NotebookUITheme.CreateText("LobbyTitle", lobbyPanel, "ROOM LOBBY", 25f, TextAlignmentOptions.Center, style: FontStyles.Bold);
-            SetAnchors(lobbyTitleText.rectTransform, 0.05f, 0.86f, 0.95f, 0.96f);
+            RectTransform banner = NotebookUITheme.CreatePanel("LobbyBanner", lobbyPanel, NotebookUITheme.HeaderDark, false);
+            SetAnchors(banner, 0.02f, 0.86f, 0.98f, 0.97f);
+            lobbyTitleText = NotebookUITheme.CreateText("LobbyTitle", banner, "", 24f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+            NotebookUITheme.StretchFull(lobbyTitleText.rectTransform, 4f);
 
             RectTransform codeCard = NotebookUITheme.CreatePanel("LobbyCodeBox", lobbyPanel, NotebookUITheme.PanelMuted, true);
-            SetAnchors(codeCard, 0.06f, 0.71f, 0.94f, 0.84f);
+            SetAnchors(codeCard, 0.05f, 0.71f, 0.95f, 0.84f);
 
-            lobbyCodeBigText = NotebookUITheme.CreateText("CodeTxt", codeCard, "ROOM CODE: ------", 22f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
+            lobbyCodeBigText = NotebookUITheme.CreateText("CodeTxt", codeCard, "", 22f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
             SetAnchors(lobbyCodeBigText.rectTransform, 0.04f, 0.1f, 0.70f, 0.9f);
 
-            Button copyBtn = NotebookUITheme.CreateButton("CopyCodeBtn", codeCard, "Copy Code", () =>
+            Button copyBtn = NotebookUITheme.CreateButton("CopyCodeBtn", codeCard, "", () =>
             {
                 string code = OnlineSessionManager.Instance != null ? OnlineSessionManager.Instance.ActiveRoomCode : RoomSettings.Instance.roomCode;
                 GUIUtility.systemCopyBuffer = code;
                 lobbyStatusText.text = L.T($"Copied code: {code}", $"Kod kopyalandı: {code}");
-            }, 14f);
+            }, 15f);
+            lobbyCopyLabel = copyBtn.GetComponentInChildren<TextMeshProUGUI>();
             SetAnchors(copyBtn.GetComponent<RectTransform>(), 0.72f, 0.15f, 0.97f, 0.85f);
 
-            lobbySettingsSummaryText = NotebookUITheme.CreateText("LobbySettings", lobbyPanel, "", 13.5f, TextAlignmentOptions.TopLeft, NotebookUITheme.SlateGray);
-            SetAnchors(lobbySettingsSummaryText.rectTransform, 0.06f, 0.56f, 0.94f, 0.69f);
+            lobbySettingsSummaryText = NotebookUITheme.CreateText("LobbySettings", lobbyPanel, "", 14.5f, TextAlignmentOptions.TopLeft, NotebookUITheme.SlateGray, FontStyles.Bold);
+            SetAnchors(lobbySettingsSummaryText.rectTransform, 0.05f, 0.56f, 0.95f, 0.69f);
 
-            RectTransform playersBox = NotebookUITheme.CreatePanel("PlayersListBox", lobbyPanel, NotebookUITheme.PanelMuted, true);
-            SetAnchors(playersBox, 0.06f, 0.24f, 0.94f, 0.54f);
+            RectTransform playersBox = NotebookUITheme.CreatePanel("PlayersListBox", lobbyPanel, NotebookUITheme.CardSurface, true);
+            SetAnchors(playersBox, 0.05f, 0.24f, 0.95f, 0.54f);
 
-            lobbyPlayersListText = NotebookUITheme.CreateText("PlayersTxt", playersBox, "", 15f, TextAlignmentOptions.TopLeft, NotebookUITheme.InkBlack);
-            NotebookUITheme.StretchFull(lobbyPlayersListText.rectTransform, 10f);
+            lobbyPlayersListText = NotebookUITheme.CreateText("PlayersTxt", playersBox, "", 16f, TextAlignmentOptions.TopLeft, NotebookUITheme.InkBlack);
+            NotebookUITheme.StretchFull(lobbyPlayersListText.rectTransform, 12f);
 
-            lobbyStatusText = NotebookUITheme.CreateText("LobbyStatus", lobbyPanel, "", 13f, TextAlignmentOptions.Center, NotebookUITheme.SlateGray);
-            SetAnchors(lobbyStatusText.rectTransform, 0.06f, 0.16f, 0.94f, 0.23f);
+            lobbyStatusText = NotebookUITheme.CreateText("LobbyStatus", lobbyPanel, "", 14f, TextAlignmentOptions.Center, NotebookUITheme.SlateGray);
+            SetAnchors(lobbyStatusText.rectTransform, 0.05f, 0.16f, 0.95f, 0.23f);
 
-            Button leaveBtn = NotebookUITheme.CreateButton("LeaveLobbyBtn", lobbyPanel, "Leave Room", OnLeaveLobbyClicked, 15f);
-            SetAnchors(leaveBtn.GetComponent<RectTransform>(), 0.06f, 0.04f, 0.36f, 0.14f);
+            Button leaveBtn = NotebookUITheme.CreateButton("LeaveLobbyBtn", lobbyPanel, "", OnLeaveLobbyClicked, 16f);
+            lobbyLeaveLabel = leaveBtn.GetComponentInChildren<TextMeshProUGUI>();
+            SetAnchors(leaveBtn.GetComponent<RectTransform>(), 0.05f, 0.04f, 0.36f, 0.14f);
 
-            lobbyStartMatchBtn = NotebookUITheme.CreateButton("StartMatchBtn", lobbyPanel, "Start Game", () =>
+            lobbyStartMatchBtn = NotebookUITheme.CreateButton("StartMatchBtn", lobbyPanel, "", () =>
             {
                 OnlineSessionManager.Instance?.HostStartMatch();
-            }, 16f, NotebookUITheme.ButtonSelected, Color.white);
+            }, 17f, NotebookUITheme.ButtonSelected, Color.white);
             lobbyStartMatchLabel = lobbyStartMatchBtn.GetComponentInChildren<TextMeshProUGUI>();
-            SetAnchors(lobbyStartMatchBtn.GetComponent<RectTransform>(), 0.40f, 0.04f, 0.94f, 0.14f);
+            SetAnchors(lobbyStartMatchBtn.GetComponent<RectTransform>(), 0.40f, 0.04f, 0.95f, 0.14f);
         }
 
         private void BuildSettingsPage()
         {
-            settingsPanel = CreateCenteredCard("SettingsPanel", 0.26f, 0.20f, 0.74f, 0.80f);
+            settingsPanel = CreateCenteredCard("SettingsPanel", 0.25f, 0.18f, 0.75f, 0.82f);
 
-            settingsTitleText = NotebookUITheme.CreateText("SettingsTitle", settingsPanel, "SETTINGS", 26f, TextAlignmentOptions.Center, style: FontStyles.Bold);
-            SetAnchors(settingsTitleText.rectTransform, 0.05f, 0.82f, 0.95f, 0.94f);
+            RectTransform banner = NotebookUITheme.CreatePanel("SettingsBanner", settingsPanel, NotebookUITheme.HeaderDark, false);
+            SetAnchors(banner, 0.03f, 0.82f, 0.97f, 0.96f);
+            settingsTitleText = NotebookUITheme.CreateText("SettingsTitle", banner, "", 25f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+            NotebookUITheme.StretchFull(settingsTitleText.rectTransform, 4f);
 
-            // Müzik Ses Seviyesi ve Aç/Kapa
             float initVol = BackgroundMusic.Instance != null ? BackgroundMusic.Instance.Volume : 0.6f;
-            musicLabelText = NotebookUITheme.CreateText("MusicLbl", settingsPanel, $"Music Volume: {Mathf.RoundToInt(initVol * 100)}%", 16f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
+            musicLabelText = NotebookUITheme.CreateText("MusicLbl", settingsPanel, "", 17f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
             SetAnchors(musicLabelText.rectTransform, 0.08f, 0.66f, 0.62f, 0.76f);
 
-            muteBtn = NotebookUITheme.CreateButton("MuteBtn", settingsPanel, "Mute", () =>
+            muteBtn = NotebookUITheme.CreateButton("MuteBtn", settingsPanel, "", () =>
             {
                 BackgroundMusic.Instance?.ToggleMute();
                 RefreshSettingsUI();
-            }, 14f);
+            }, 15f);
             SetAnchors(muteBtn.GetComponent<RectTransform>(), 0.66f, 0.66f, 0.92f, 0.76f);
 
             volumeSlider = NotebookUITheme.CreateSlider("VolumeSlider", settingsPanel, 0f, 1f, initVol, val =>
@@ -413,29 +469,30 @@ namespace ConquerorOfDimension.UI
             });
             SetAnchors(volumeSlider.GetComponent<RectTransform>(), 0.08f, 0.54f, 0.92f, 0.62f);
 
-            // Dil Ayarı
-            langLabelText = NotebookUITheme.CreateText("LangLbl", settingsPanel, "Language:", 16f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
+            langLabelText = NotebookUITheme.CreateText("LangLbl", settingsPanel, "", 17f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
             SetAnchors(langLabelText.rectTransform, 0.08f, 0.38f, 0.92f, 0.48f);
 
-            langEnBtn = NotebookUITheme.CreateButton("LangEnBtn", settingsPanel, "English", () => L.SetLanguage(GameLanguage.English), 15f);
+            langEnBtn = NotebookUITheme.CreateButton("LangEnBtn", settingsPanel, "English", () => L.SetLanguage(GameLanguage.English), 16f);
             SetAnchors(langEnBtn.GetComponent<RectTransform>(), 0.08f, 0.25f, 0.48f, 0.36f);
 
-            langTrBtn = NotebookUITheme.CreateButton("LangTrBtn", settingsPanel, "Türkçe", () => L.SetLanguage(GameLanguage.Turkish), 15f);
+            langTrBtn = NotebookUITheme.CreateButton("LangTrBtn", settingsPanel, "Türkçe", () => L.SetLanguage(GameLanguage.Turkish), 16f);
             SetAnchors(langTrBtn.GetComponent<RectTransform>(), 0.52f, 0.25f, 0.92f, 0.36f);
 
-            Button backBtn = NotebookUITheme.CreateButton("SettingsBackBtn", settingsPanel, "Back", () => ShowPage(MenuPage.Home), 15f);
+            Button backBtn = NotebookUITheme.CreateButton("SettingsBackBtn", settingsPanel, "", () => ShowPage(MenuPage.Home), 16f);
+            settingsBackLabel = backBtn.GetComponentInChildren<TextMeshProUGUI>();
             SetAnchors(backBtn.GetComponent<RectTransform>(), 0.30f, 0.06f, 0.70f, 0.17f);
         }
 
         private void BuildAboutPage()
         {
-            aboutPanel = CreateCenteredCard("AboutPanel", 0.24f, 0.12f, 0.76f, 0.88f);
+            aboutPanel = CreateCenteredCard("AboutPanel", 0.23f, 0.11f, 0.77f, 0.89f);
 
-            // Kullanıcı isteği: Hakkında ekranı tamamen İngilizce ve her şeyde Yusuf yazacak!
-            TextMeshProUGUI title = NotebookUITheme.CreateText("AboutTitle", aboutPanel, "ABOUT — CONQUEROR OF DIMENSION", 24f, TextAlignmentOptions.Center, style: FontStyles.Bold);
-            SetAnchors(title.rectTransform, 0.05f, 0.84f, 0.95f, 0.95f);
+            RectTransform banner = NotebookUITheme.CreatePanel("AboutBanner", aboutPanel, NotebookUITheme.HeaderDark, false);
+            SetAnchors(banner, 0.03f, 0.84f, 0.97f, 0.96f);
+            TextMeshProUGUI title = NotebookUITheme.CreateText("AboutTitle", banner, "ABOUT — CONQUEROR OF DIMENSION", 23f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+            NotebookUITheme.StretchFull(title.rectTransform, 4f);
 
-            RectTransform box = NotebookUITheme.CreatePanel("CreditsBox", aboutPanel, NotebookUITheme.PanelMuted, true);
+            RectTransform box = NotebookUITheme.CreatePanel("CreditsBox", aboutPanel, NotebookUITheme.CardSurface, true);
             SetAnchors(box, 0.07f, 0.19f, 0.93f, 0.81f);
 
             string credits =
@@ -450,36 +507,37 @@ namespace ConquerorOfDimension.UI
                 "Quality Assurance & Testing:  Yusuf\n\n" +
                 "Everything in Conqueror of Dimension was crafted by Yusuf.";
 
-            TextMeshProUGUI creditsTxt = NotebookUITheme.CreateText("CreditsText", box, credits, 16f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            TextMeshProUGUI creditsTxt = NotebookUITheme.CreateText("CreditsText", box, credits, 17f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
             NotebookUITheme.StretchFull(creditsTxt.rectTransform, 14f);
 
-            Button backBtn = NotebookUITheme.CreateButton("AboutBackBtn", aboutPanel, "Back", () => ShowPage(MenuPage.Home), 15f);
+            Button backBtn = NotebookUITheme.CreateButton("AboutBackBtn", aboutPanel, "Back", () => ShowPage(MenuPage.Home), 16f);
+            aboutBackLabel = backBtn.GetComponentInChildren<TextMeshProUGUI>();
             SetAnchors(backBtn.GetComponent<RectTransform>(), 0.30f, 0.05f, 0.70f, 0.15f);
         }
 
         private RectTransform CreateCenteredCard(string name, float x0, float y0, float x1, float y1)
         {
-            RectTransform rt = NotebookUITheme.CreatePanel(name, menuCanvas.transform, NotebookUITheme.PaperWhite, true);
+            RectTransform rt = NotebookUITheme.CreatePanel(name, menuCanvas.transform, NotebookUITheme.PaperWhite, true, true);
             SetAnchors(rt, x0, y0, x1, y1);
             return rt;
         }
 
-        private TextMeshProUGUI AddStepperRow(Transform parent, float yBottom, Func<string> getLabel, Action onPrev, Action onNext)
+        private TextMeshProUGUI AddStepperRow(Transform parent, float yBottom, Func<string> getLabel, Action onPrev, Action onNext, float xMin = 0.05f, float xMax = 0.95f)
         {
-            RectTransform row = NotebookUITheme.CreatePanel($"Row_{yBottom}", parent, NotebookUITheme.PanelMuted, true);
-            SetAnchors(row, 0.05f, yBottom, 0.95f, yBottom + 0.075f);
+            RectTransform row = NotebookUITheme.CreatePanel($"Row_{yBottom}", parent, NotebookUITheme.CardSurface, true);
+            SetAnchors(row, xMin, yBottom, xMax, yBottom + 0.075f);
 
-            TextMeshProUGUI label = NotebookUITheme.CreateText("Lbl", row, getLabel(), 14f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
+            TextMeshProUGUI label = NotebookUITheme.CreateText("Lbl", row, getLabel(), 15.5f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
             label.gameObject.AddComponent<LocalizedRowLabel>().Bind(label, getLabel);
             SetAnchors(label.rectTransform, 0.03f, 0.1f, 0.45f, 0.9f);
 
-            Button prev = NotebookUITheme.CreateButton("Prev", row, "<", () => onPrev?.Invoke(), 16f);
+            Button prev = NotebookUITheme.CreateButton("Prev", row, "<", () => onPrev?.Invoke(), 18f);
             SetAnchors(prev.GetComponent<RectTransform>(), 0.47f, 0.12f, 0.55f, 0.88f);
 
-            TextMeshProUGUI val = NotebookUITheme.CreateText("Val", row, "", 14f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            TextMeshProUGUI val = NotebookUITheme.CreateText("Val", row, "", 15.5f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
             SetAnchors(val.rectTransform, 0.56f, 0.1f, 0.88f, 0.9f);
 
-            Button next = NotebookUITheme.CreateButton("Next", row, ">", () => onNext?.Invoke(), 16f);
+            Button next = NotebookUITheme.CreateButton("Next", row, ">", () => onNext?.Invoke(), 18f);
             SetAnchors(next.GetComponent<RectTransform>(), 0.89f, 0.12f, 0.97f, 0.88f);
 
             return val;
@@ -487,7 +545,7 @@ namespace ConquerorOfDimension.UI
 
         private TMP_InputField CreateLabeledInput(Transform parent, string tag, string defaultVal, float x0, float y0, float x1, float y1)
         {
-            TMP_InputField inp = NotebookUITheme.CreateInputField($"Inp_{tag}", parent, tag, defaultVal, 13.5f, 5);
+            TMP_InputField inp = NotebookUITheme.CreateInputField($"Inp_{tag}", parent, tag, defaultVal, 15f, 5);
             inp.contentType = TMP_InputField.ContentType.IntegerNumber;
             SetAnchors(inp.GetComponent<RectTransform>(), x0, y0, x1, y1);
             return inp;
@@ -512,6 +570,13 @@ namespace ConquerorOfDimension.UI
             RefreshCreateRoomValues();
         }
 
+        private void CycleMap(int delta)
+        {
+            int idx = ((int)createMapPreset + delta + 4) % 4;
+            createMapPreset = (MapPreset)idx;
+            RefreshCreateRoomValues();
+        }
+
         private void ApplyCreateOptionsToRoomSettings()
         {
             RoomSettings s = RoomSettings.Instance;
@@ -523,6 +588,7 @@ namespace ConquerorOfDimension.UI
             s.allowBetrayal = createAllowBetrayal;
             s.dayDurationInSeconds = createDayMinutes * 60;
             s.regionsPerPlayerInDraft = createDraftRegions;
+            s.selectedMapPreset = createMapPreset;
 
             s.startingResources = new ResourceBundle(
                 ParseIntOrDefault(woodInput, 300),
@@ -621,6 +687,7 @@ namespace ConquerorOfDimension.UI
             if (homePanel == null) return;
 
             homeSubtitleText.text = L.T("Turn-Based Online Strategy on Graph Paper", "Kareli Defter Üzerinde Online Sıra Tabanlı Strateji");
+            if (playerNamePlaceholder != null) playerNamePlaceholder.text = L.T("Commander Name...", "Komutan Adı...");
             homeButtonLabels[0].text = L.T("Create New Room", "Yeni Oda Kur");
             homeButtonLabels[1].text = L.T("Join Room", "Odaya Katıl");
             homeButtonLabels[2].text = L.T("Settings", "Ayarlar");
@@ -628,9 +695,25 @@ namespace ConquerorOfDimension.UI
             homeButtonLabels[4].text = L.T("Exit", "Çıkış");
 
             createTitleText.text = L.T("CREATE NEW ROOM", "YENİ ODA KUR");
+            startResourcesHeaderText.text = L.T(
+                "Starting Resources (Wood / Food / Stone / Iron / Gold / Pop):",
+                "Başlangıç Kaynakları (Odun / Yemek / Taş / Demir / Altın / Nüfus):");
+            createBackLabel.text = L.T("Back", "Geri");
+            createOfflineLabel.text = L.T("Offline / Solo Test", "Çevrimdışı Test");
+            createOnlineLabel.text = L.T("Create Online Room", "Online Oda Kur");
+
             joinTitleText.text = L.T("JOIN ROOM", "ODAYA KATIL");
+            if (joinCodePlaceholder != null) joinCodePlaceholder.text = L.T("Enter 5-6 character code (e.g. X7K9P2)", "5-6 haneli kodu girin (örn. X7K9P2)");
+            joinBackLabel.text = L.T("Back", "Geri");
+            joinSubmitLabel.text = L.T("Join Online Room", "Odaya Katıl");
+
             lobbyTitleText.text = L.T("ROOM LOBBY", "ODA LOBİSİ");
+            lobbyCopyLabel.text = L.T("Copy Code", "Kodu Kopyala");
+            lobbyLeaveLabel.text = L.T("Leave Room", "Odadan Ayrıl");
+
             settingsTitleText.text = L.T("SETTINGS", "AYARLAR");
+            settingsBackLabel.text = L.T("Back", "Geri");
+            aboutBackLabel.text = L.T("Back", "Geri");
 
             foreach (LocalizedRowLabel lbl in GetComponentsInChildren<LocalizedRowLabel>(true))
             {
@@ -645,11 +728,51 @@ namespace ConquerorOfDimension.UI
         private void RefreshCreateRoomValues()
         {
             if (createPlayersValueText == null) return;
-            createPlayersValueText.text = $"{createPlayerCount} {L.T("Players", "Oyuncu")}";
+            createPlayersValueText.text = $"{createPlayerCount} {L.T("Players", "Oyuncular")}";
             createAllianceValueText.text = GetAllianceDisplay(createAllianceMode);
             createBetrayalValueText.text = createAllowBetrayal ? L.T("ON (Allowed)", "AÇIK (İhanet Var)") : L.T("OFF (Fixed)", "KAPALI (Sabit)");
             createDurationValueText.text = $"{createDayMinutes} {L.T("Min", "Dakika")}";
             createDraftValueText.text = $"{createDraftRegions}";
+
+            if (mapSectionHeaderText != null)
+                mapSectionHeaderText.text = L.T("SELECT MAP", "HARİTA SEÇİMİ");
+            if (mapNameValueText != null)
+                mapNameValueText.text = GetMapDisplayName(createMapPreset);
+            if (mapDetailsText != null)
+                mapDetailsText.text = GetMapDetails(createMapPreset);
+            if (mapPreviewImage != null)
+            {
+                if (!mapPreviewCache.TryGetValue(createMapPreset, out Texture2D tex) || tex == null)
+                {
+                    tex = NotebookMapBuilder.GenerateMapPreviewTexture(createMapPreset);
+                    mapPreviewCache[createMapPreset] = tex;
+                }
+                mapPreviewImage.texture = tex;
+            }
+        }
+
+        private static string GetMapDisplayName(MapPreset preset)
+        {
+            switch (preset)
+            {
+                case MapPreset.HorizontalIsland8: return L.T("Horizontal Isle (2-4P)", "Yatay Tek Ada (2-4 Kişilik)");
+                case MapPreset.KidneyCrescent12: return L.T("Crescent / Kidney (2-4P)", "Hilal / Böbrek (2-4 Kişilik)");
+                case MapPreset.TwinContinents16: return L.T("4-8 Players Classic", "4-8 Kişilik Klasik Harita");
+                case MapPreset.LargeLAndIslands24: return L.T("Large L-Continent & Isles", "Büyük L Kıtası ve Adalar");
+                default: return "Map";
+            }
+        }
+
+        private static string GetMapDetails(MapPreset preset)
+        {
+            switch (preset)
+            {
+                case MapPreset.HorizontalIsland8: return L.T("8 Regions  |  Single Horizontal Island", "8 Parça  |  Tek Yatay Ada");
+                case MapPreset.KidneyCrescent12: return L.T("12 Regions  |  Curved Crescent Island", "12 Parça  |  Hilal / Böbrek Ada");
+                case MapPreset.TwinContinents16: return L.T("16 Regions  |  Twin Continents + Isle", "16 Parça  |  İki Kıta + Orta Ada");
+                case MapPreset.LargeLAndIslands24: return L.T("24 Regions  |  Big L + Upper Isle + 2 Isles", "24 Parça  |  Büyük L + Üst Ada + 2 Küçük Ada");
+                default: return "";
+            }
         }
 
         private static string GetAllianceDisplay(AllianceMode mode)
@@ -678,7 +801,7 @@ namespace ConquerorOfDimension.UI
                 TextMeshProUGUI mTxt = muteBtn.GetComponentInChildren<TextMeshProUGUI>();
                 if (mTxt != null) mTxt.text = muted ? L.T("Unmute", "Sesi Aç") : L.T("Mute", "Sustur");
             }
-            if (langLabelText != null) langLabelText.text = L.T("Language / Dil:", "Dil / Language:");
+            if (langLabelText != null) langLabelText.text = L.T("Language:", "Dil:");
 
             SetButtonSelected(langEnBtn, L.CurrentLanguage == GameLanguage.English);
             SetButtonSelected(langTrBtn, L.CurrentLanguage == GameLanguage.Turkish);
@@ -694,14 +817,15 @@ namespace ConquerorOfDimension.UI
 
             lobbyCodeBigText.text = $"{L.T("ROOM CODE", "ODA KODU")}: {code}";
             lobbySettingsSummaryText.text =
-                $"{L.T("Max Players", "Oyuncu")}: {RoomSettings.Instance.maxPlayers}  |  " +
+                $"{L.T("Map", "Harita")}: {GetMapDisplayName(RoomSettings.Instance.selectedMapPreset)}  |  " +
+                $"{L.T("Max Players", "Oyuncular")}: {RoomSettings.Instance.maxPlayers}  |  " +
                 $"{L.T("Mode", "Mod")}: {GetAllianceDisplay(RoomSettings.Instance.allianceMode)}  |  " +
                 $"{L.T("Betrayal", "İhanet")}: {(RoomSettings.Instance.allowBetrayal ? L.T("ON", "Açık") : L.T("OFF", "Kapalı"))}  |  " +
-                $"{L.T("Day", "Gün")}: {RoomSettings.Instance.dayDurationInSeconds / 60}m";
+                $"{L.T("Day", "Gün")}: {RoomSettings.Instance.dayDurationInSeconds / 60} {L.T("Min", "Dk")}";
 
             List<string> players = OnlineSessionManager.Instance != null
                 ? OnlineSessionManager.Instance.GetLobbyPlayerLabels()
-                : new List<string> { "Player 1" };
+                : new List<string> { L.T("Player 1", "Oyuncu 1") };
 
             lobbyPlayersListText.text = $"{L.T("Connected Players", "Bağlı Oyuncular")} ({players.Count}/{RoomSettings.Instance.maxPlayers}):\n\n• " +
                 string.Join("\n• ", players);

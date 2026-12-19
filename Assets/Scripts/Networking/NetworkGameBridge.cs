@@ -28,7 +28,17 @@ namespace ConquerorOfDimension.Networking
         SendTrade = 14,
         SetReady = 15,
         MoveGarrisonStack = 16,
-        HostEndPlanning = 17
+        HostEndPlanning = 17,
+        ChatMessage = 18,
+        SendTributeProposal = 19,
+        RespondTributeProposal = 20,
+        RequestMilitaryAccess = 21,
+        RespondMilitaryAccess = 22,
+        DeclareWarOnDeniedPassage = 23,
+        BuildBridge = 24,
+        BuildMapWall = 25,
+        RequestEdgePassage = 26,
+        RespondEdgePassage = 27
     }
 
     [Serializable]
@@ -255,7 +265,7 @@ namespace ConquerorOfDimension.Networking
                     return gpm.ExecutePlaceInitialAuthoritative(p.intArg1, p.intArg2, out _, out _, out _);
 
                 case NetActionType.BuildSettlement:
-                    return gpm.ExecuteBuildSettlementAuthoritative(p.playerId, (SettlementType)p.intArg3, p.intArg1, p.intArg2, out _, out _, out _);
+                    return gpm.ExecuteBuildSettlementAuthoritative(p.playerId, (SettlementType)p.intArg3, p.intArg1, p.intArg2, p.floatArg > 0.5f, out _, out _, out _);
 
                 case NetActionType.BuildBuilding:
                     SettlementInstance bs = gpm.FindSettlementById(p.settlementId);
@@ -282,7 +292,7 @@ namespace ConquerorOfDimension.Networking
                 case NetActionType.DispatchMarch:
                     SettlementInstance src = gpm.FindSettlementById(p.settlementId);
                     Region target = gpm.GetRegionById(p.regionId);
-                    return gpm.ExecuteDispatchMarchAuthoritative(p.playerId, src, target, p.floatArg, out _);
+                    return gpm.ExecuteDispatchMarchAuthoritative(p.playerId, src, target, p.floatArg, p.intArg1 == 1, p.intArg2 == 1, out _);
 
                 case NetActionType.RecallArmy:
                     Army army = gpm.FindArmyById(p.playerId, p.strArg);
@@ -313,6 +323,38 @@ namespace ConquerorOfDimension.Networking
                         return true;
                     }
                     return false;
+
+                case NetActionType.ChatMessage:
+                    ConquerorOfDimension.UI.InGameChatManager.Instance?.ReceiveNetworkChat(p.playerId, p.intArg1 == 1, p.strArg);
+                    return true;
+
+                case NetActionType.SendTributeProposal:
+                    return gpm.ExecuteSendTributeProposalAuthoritative(p.playerId, p.intArg1, p.floatArg > 0.5f, (ResourceType)p.intArg2, p.intArg3, int.Parse(p.strArg), out _);
+
+                case NetActionType.RespondTributeProposal:
+                    return gpm.ExecuteRespondTributeProposalAuthoritative(p.playerId, p.strArg, p.intArg1 == 1, out _);
+
+                case NetActionType.RequestMilitaryAccess:
+                    return gpm.ExecuteRequestMilitaryAccessAuthoritative(p.playerId, p.intArg1, out _);
+
+                case NetActionType.RespondMilitaryAccess:
+                    return gpm.ExecuteRespondMilitaryAccessAuthoritative(p.playerId, p.strArg, p.intArg1 == 1, out _);
+
+                case NetActionType.DeclareWarOnDeniedPassage:
+                    return gpm.ExecuteDeclareWarForDeniedPassageAuthoritative(p.playerId, p.intArg1);
+
+                case NetActionType.BuildBridge:
+                    return gpm.ExecuteBuildBridgeAuthoritative(p.playerId, p.intArg1, p.intArg2, p.intArg3 == 1, out _);
+
+                case NetActionType.BuildMapWall:
+                    WallDefinitionSO mwDef = gpm.catalog?.GetWall((WallType)p.intArg3);
+                    return gpm.ExecuteBuildMapWallAuthoritative(p.playerId, mwDef, p.intArg1, p.intArg2, (EdgeOrientation)Mathf.RoundToInt(p.floatArg), out _);
+
+                case NetActionType.RequestEdgePassage:
+                    return gpm.ExecuteRequestEdgePassageAuthoritative(p.playerId, p.intArg1, (DiplomaticProposalKind)p.intArg2, p.strArg, out _);
+
+                case NetActionType.RespondEdgePassage:
+                    return gpm.ExecuteRespondEdgePassageAuthoritative(p.playerId, p.strArg, p.intArg1 == 1, out _);
 
                 default:
                     return false;

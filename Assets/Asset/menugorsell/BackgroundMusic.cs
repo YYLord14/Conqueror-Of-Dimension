@@ -62,7 +62,12 @@ public class BackgroundMusic : MonoBehaviour
         if (audioSource == null) audioSource = GetComponent<AudioSource>();
         if (audioSource == null) return;
 
+        audioSource.loop = true;
         audioSource.volume = volume;
         audioSource.mute = isMuted;
+        if (audioSource.clip != null && !audioSource.isPlaying)
+        {
+            audioSource.Play();
+        }
     }
 }

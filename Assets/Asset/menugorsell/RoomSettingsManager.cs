@@ -14,6 +14,7 @@ public class RoomSettings : MonoBehaviour
     public int dayDurationInSeconds = 300; // Varsayılan 5 dk (host ayarlayabilir)
 
     [Header("Harita ve Draft Ayarları")]
+    public MapPreset selectedMapPreset = MapPreset.TwinContinents16;
     [Min(2)] public int regionsPerPlayerInDraft = 5;
 
     [Header("Başlangıç Ekonomisi ve Denge")]

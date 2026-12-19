@@ -301,7 +301,7 @@ namespace ConquerorOfDimension.Networking
                 for (int i = 0; i < CurrentLobby.Players.Count; i++)
                 {
                     Player p = CurrentLobby.Players[i];
-                    string pName = $"Player {i + 1}";
+                    string pName = L.T($"Player {i + 1}", $"Oyuncu {i + 1}");
                     if (p.Data != null && p.Data.TryGetValue("name", out PlayerDataObject pdo) && !string.IsNullOrEmpty(pdo.Value))
                     {
                         pName = pdo.Value;
@@ -315,7 +315,7 @@ namespace ConquerorOfDimension.Networking
                 int count = NetworkManager.Singleton.ConnectedClientsIds.Count;
                 for (int i = 0; i < count; i++)
                 {
-                    list.Add(i == 0 ? $"Player 1 ({L.T("Host", "Kurucu")})" : $"Player {i + 1}");
+                    list.Add(i == 0 ? L.T("Player 1 (Host)", "Oyuncu 1 (Kurucu)") : L.T($"Player {i + 1}", $"Oyuncu {i + 1}"));
                 }
             }
             else
@@ -375,6 +375,7 @@ namespace ConquerorOfDimension.Networking
                 { "allowBetrayal", new DataObject(DataObject.VisibilityOptions.Member, s.allowBetrayal ? "1" : "0") },
                 { "dayDuration", new DataObject(DataObject.VisibilityOptions.Member, s.dayDurationInSeconds.ToString()) },
                 { "draftRegions", new DataObject(DataObject.VisibilityOptions.Member, s.regionsPerPlayerInDraft.ToString()) },
+                { "mapPreset", new DataObject(DataObject.VisibilityOptions.Member, ((int)s.selectedMapPreset).ToString()) },
                 { "startWood", new DataObject(DataObject.VisibilityOptions.Member, s.startingResources.wood.ToString()) },
                 { "startFood", new DataObject(DataObject.VisibilityOptions.Member, s.startingResources.food.ToString()) },
                 { "startStone", new DataObject(DataObject.VisibilityOptions.Member, s.startingResources.stone.ToString()) },
@@ -392,6 +393,7 @@ namespace ConquerorOfDimension.Networking
             s.allowBetrayal = ReadInt(data, "allowBetrayal", 0) == 1;
             s.dayDurationInSeconds = ReadInt(data, "dayDuration", s.dayDurationInSeconds);
             s.regionsPerPlayerInDraft = ReadInt(data, "draftRegions", s.regionsPerPlayerInDraft);
+            s.selectedMapPreset = (MapPreset)Mathf.Clamp(ReadInt(data, "mapPreset", (int)s.selectedMapPreset), 0, 3);
             s.startingBasePopulation = ReadInt(data, "startPop", s.startingBasePopulation);
             s.startingResources = new ResourceBundle(
                 ReadInt(data, "startWood", s.startingResources.wood),
