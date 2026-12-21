@@ -2,25 +2,100 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using TMPro;
+using ConquerorOfDimension.Visuals;
 
 namespace ConquerorOfDimension.UI
 {
     public static class NotebookUITheme
     {
-        public static readonly Color PaperWhite = new Color(0.97f, 0.96f, 0.92f, 0.99f);
-        public static readonly Color CardSurface = new Color(0.94f, 0.925f, 0.885f, 1f);
-        public static readonly Color PanelMuted = new Color(0.885f, 0.87f, 0.825f, 1f);
-        public static readonly Color HeaderDark = new Color(0.14f, 0.15f, 0.17f, 1f);
-        public static readonly Color GridLine = new Color(0.76f, 0.75f, 0.71f, 1f);
-        public static readonly Color InkBlack = new Color(0.11f, 0.11f, 0.13f, 1f);
-        public static readonly Color SlateGray = new Color(0.30f, 0.31f, 0.34f, 1f);
-        public static readonly Color ButtonNormal = new Color(0.925f, 0.91f, 0.865f, 1f);
-        public static readonly Color ButtonHover = new Color(0.85f, 0.84f, 0.79f, 1f);
-        public static readonly Color ButtonSelected = new Color(0.16f, 0.21f, 0.28f, 1f);
+        public static readonly Color PaperWhite = new Color(0.93f, 0.88f, 0.78f, 0.98f);
+        public static readonly Color CardSurface = new Color(0.88f, 0.82f, 0.70f, 1f);
+        public static readonly Color PanelMuted = new Color(0.81f, 0.74f, 0.62f, 1f);
+        public static readonly Color HeaderDark = new Color(0.20f, 0.14f, 0.10f, 1f);
+        public static readonly Color GridLine = new Color(0.68f, 0.61f, 0.50f, 1f);
+        public static readonly Color InkBlack = new Color(0.14f, 0.10f, 0.08f, 1f);
+        public static readonly Color SlateGray = new Color(0.34f, 0.27f, 0.21f, 1f);
+        public static readonly Color ButtonNormal = new Color(0.98f, 0.97f, 0.94f, 1f);
+        public static readonly Color ButtonHover = new Color(1.00f, 0.99f, 0.96f, 1f);
+        public static readonly Color ButtonSelected = new Color(0.38f, 0.27f, 0.18f, 1f);
         public static readonly Color AccentBlue = new Color(0.19f, 0.37f, 0.56f, 1f);
         public static readonly Color ValidGreen = new Color(0.22f, 0.54f, 0.32f, 0.88f);
         public static readonly Color InvalidRed = new Color(0.68f, 0.22f, 0.22f, 0.88f);
         public static readonly Color OccupiedDark = new Color(0.24f, 0.25f, 0.28f, 1f);
+
+        private static bool cjkFallbackInitialized = false;
+
+        public static void EnsureCJKFallbackFonts()
+        {
+            if (cjkFallbackInitialized) return;
+            cjkFallbackInitialized = true;
+
+            try
+            {
+                if (TMP_Settings.instance == null || TMP_Settings.fallbackFontAssets == null) return;
+
+                string[] paths = Font.GetPathsToOSFonts();
+                if (paths == null || paths.Length == 0) return;
+
+                string[] targets = { "malgun.ttf", "yugothr.ttc", "yugothm.ttc", "msgothic.ttc", "meiryo.ttc" };
+                for (int t = 0; t < targets.Length; t++)
+                {
+                    string match = null;
+                    for (int p = 0; p < paths.Length; p++)
+                    {
+                        string file = System.IO.Path.GetFileName(paths[p]);
+                        if (string.Equals(file, targets[t], System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            match = paths[p];
+                            break;
+                        }
+                    }
+                    if (string.IsNullOrEmpty(match)) continue;
+
+                    Font osFont = new Font(match);
+                    TMP_FontAsset fallback = TMP_FontAsset.CreateFontAsset(
+                        osFont, 36, 4, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024, AtlasPopulationMode.Dynamic);
+                    if (fallback != null)
+                    {
+                        fallback.name = $"OSFallback_{targets[t]}";
+                        if (TMP_Settings.fallbackFontAssets != null && !TMP_Settings.fallbackFontAssets.Contains(fallback))
+                            TMP_Settings.fallbackFontAssets.Add(fallback);
+
+                        if (TMP_Settings.defaultFontAsset != null)
+                        {
+                            if (TMP_Settings.defaultFontAsset.fallbackFontAssetTable == null)
+                                TMP_Settings.defaultFontAsset.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset>();
+                            if (!TMP_Settings.defaultFontAsset.fallbackFontAssetTable.Contains(fallback))
+                                TMP_Settings.defaultFontAsset.fallbackFontAssetTable.Add(fallback);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // OS font fallback desteklenmiyorsa sessizce geç
+            }
+        }
+
+        public static Image CreateResourceIcon(Transform parent, ResourceType res, float size = 20f)
+        {
+            GameObject go = new GameObject($"Icon_{res}", typeof(RectTransform), typeof(Image));
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.SetParent(parent, false);
+            rt.sizeDelta = new Vector2(size, size);
+
+            Image img = go.GetComponent<Image>();
+            img.sprite = MapPixelSpriteFactory.GetResourceIconSprite(res);
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+
+            LayoutElement le = go.AddComponent<LayoutElement>();
+            le.preferredWidth = size;
+            le.preferredHeight = size;
+            le.minWidth = size;
+            le.minHeight = size;
+            return img;
+        }
 
         public static Canvas EnsureOverlayCanvas(string name, int sortOrder = 20)
         {
@@ -53,18 +128,16 @@ namespace ConquerorOfDimension.UI
 
             Image img = go.GetComponent<Image>();
             img.color = bgColor;
-
-            if (addOutline)
+            if (addOutline && bgColor.a >= 0.85f)
             {
-                Outline outline = go.AddComponent<Outline>();
-                outline.effectColor = new Color(0.12f, 0.12f, 0.14f, 0.85f);
-                outline.effectDistance = new Vector2(1.6f, -1.6f);
+                img.sprite = NotebookTextureGenerator.GetParchmentPanelSprite();
+                img.type = Image.Type.Sliced;
             }
 
             if (addShadow)
             {
                 Shadow shadow = go.AddComponent<Shadow>();
-                shadow.effectColor = new Color(0f, 0f, 0f, 0.18f);
+                shadow.effectColor = new Color(0f, 0f, 0f, 0.28f);
                 shadow.effectDistance = new Vector2(3f, -3f);
             }
 
@@ -85,6 +158,7 @@ namespace ConquerorOfDimension.UI
             rt.SetParent(parent, false);
 
             TextMeshProUGUI tmp = go.GetComponent<TextMeshProUGUI>();
+            EnsureCJKFallbackFonts();
             tmp.text = text;
             tmp.fontSize = fontSize;
             tmp.alignment = alignment;
@@ -109,15 +183,14 @@ namespace ConquerorOfDimension.UI
 
             Color normalCol = bgColor ?? ButtonNormal;
             Image img = go.GetComponent<Image>();
+            img.sprite = NotebookTextureGenerator.GetTornPaperButtonSprite();
+            img.type = Image.Type.Simple;
+            img.preserveAspect = false;
             img.color = normalCol;
 
-            Outline outline = go.AddComponent<Outline>();
-            outline.effectColor = InkBlack;
-            outline.effectDistance = new Vector2(1.4f, -1.4f);
-
             Shadow shadow = go.AddComponent<Shadow>();
-            shadow.effectColor = new Color(0f, 0f, 0f, 0.14f);
-            shadow.effectDistance = new Vector2(2f, -2f);
+            shadow.effectColor = new Color(0f, 0f, 0f, 0.28f);
+            shadow.effectDistance = new Vector2(2.5f, -2.5f);
 
             Button btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
@@ -129,6 +202,7 @@ namespace ConquerorOfDimension.UI
             colors.fadeDuration = 0.08f;
             btn.colors = colors;
 
+            btn.onClick.AddListener(NotebookSoundFX.PlayButtonClick);
             if (onClick != null)
             {
                 btn.onClick.AddListener(onClick);

@@ -24,7 +24,7 @@ MonoBehaviour:
   requiredWorkers: 1
   dailyIncome:
     wood: 0
-    food: 40
+    food: 60
     stone: 0
     iron: 0
     gold: 0

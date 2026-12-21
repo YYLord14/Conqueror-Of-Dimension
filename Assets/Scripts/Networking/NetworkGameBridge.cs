@@ -61,6 +61,7 @@ namespace ConquerorOfDimension.Networking
 
         private const string ChannelName = "COD_NetAction";
         private bool handlerRegistered = false;
+        private readonly Dictionary<ulong, int> clientToPlayerId = new Dictionary<ulong, int>();
 
         public bool IsOnline => NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
         public bool IsHost => NetworkManager.Singleton != null && NetworkManager.Singleton.IsHost;
@@ -113,20 +114,25 @@ namespace ConquerorOfDimension.Networking
         {
             if (!IsHost || GamePhaseManager.Instance == null) return;
 
+            clientToPlayerId.Clear();
             IReadOnlyList<ulong> ids = NetworkManager.Singleton.ConnectedClientsIds;
+            int nextPid = 1;
             for (int i = 0; i < ids.Count; i++)
             {
                 ulong cid = ids[i];
                 if (cid == NetworkManager.ServerClientId)
                 {
+                    clientToPlayerId[cid] = 0;
                     GamePhaseManager.Instance.SetLocalPlayerId(0);
                 }
                 else
                 {
+                    int pid = nextPid++;
+                    clientToPlayerId[cid] = pid;
                     SendPacketToClient(cid, new NetActionPacket
                     {
                         type = (int)NetActionType.AssignPlayerId,
-                        playerId = i
+                        playerId = pid
                     });
                 }
             }
@@ -142,10 +148,7 @@ namespace ConquerorOfDimension.Networking
 
             if (IsHost)
             {
-                if (ExecuteAuthoritativeAction(packet))
-                {
-                    BroadcastToClients(packet);
-                }
+                HandleHostAuthoritativeAction(packet);
             }
             else
             {
@@ -153,10 +156,31 @@ namespace ConquerorOfDimension.Networking
             }
         }
 
-        public void HostBroadcastEndPlanning()
+        private void HandleHostAuthoritativeAction(NetActionPacket packet)
+        {
+            if (!ExecuteAuthoritativeAction(packet)) return;
+
+            GamePhaseManager gpm = GamePhaseManager.Instance;
+            if (packet.type == (int)NetActionType.SetReady && gpm != null)
+            {
+                packet.intArg2 = gpm.CurrentDay;
+                packet.intArg3 = gpm.GetReadyMask();
+            }
+
+            BroadcastToClients(packet);
+
+            if (packet.type == (int)NetActionType.SetReady && gpm != null && gpm.AreAllAlivePlayersReadyPublic())
+            {
+                int day = gpm.CurrentDay;
+                HostBroadcastEndPlanning(day);
+                gpm.ExecuteEndPlanningAuthoritative();
+            }
+        }
+
+        public void HostBroadcastEndPlanning(int day = 0)
         {
             if (!IsHost) return;
-            BroadcastToClients(new NetActionPacket { type = (int)NetActionType.HostEndPlanning });
+            BroadcastToClients(new NetActionPacket { type = (int)NetActionType.HostEndPlanning, intArg1 = day });
         }
 
         private void SendPacketToServer(NetActionPacket packet)
@@ -164,7 +188,8 @@ namespace ConquerorOfDimension.Networking
             using (FastBufferWriter writer = new FastBufferWriter(512, Allocator.Temp))
             {
                 writer.WriteValueSafe(JsonUtility.ToJson(packet));
-                NetworkManager.Singleton.CustomMessagingManager.SendNamedMessage(ChannelName, NetworkManager.ServerClientId, writer);
+                NetworkManager.Singleton.CustomMessagingManager.SendNamedMessage(
+                    ChannelName, NetworkManager.ServerClientId, writer, NetworkDelivery.ReliableSequenced);
             }
         }
 
@@ -173,7 +198,8 @@ namespace ConquerorOfDimension.Networking
             using (FastBufferWriter writer = new FastBufferWriter(512, Allocator.Temp))
             {
                 writer.WriteValueSafe(JsonUtility.ToJson(packet));
-                NetworkManager.Singleton.CustomMessagingManager.SendNamedMessage(ChannelName, clientId, writer);
+                NetworkManager.Singleton.CustomMessagingManager.SendNamedMessage(
+                    ChannelName, clientId, writer, NetworkDelivery.ReliableSequenced);
             }
         }
 
@@ -187,7 +213,8 @@ namespace ConquerorOfDimension.Networking
                 using (FastBufferWriter writer = new FastBufferWriter(512, Allocator.Temp))
                 {
                     writer.WriteValueSafe(json);
-                    NetworkManager.Singleton.CustomMessagingManager.SendNamedMessage(ChannelName, ids[i], writer);
+                    NetworkManager.Singleton.CustomMessagingManager.SendNamedMessage(
+                        ChannelName, ids[i], writer, NetworkDelivery.ReliableSequenced);
                 }
             }
         }
@@ -202,27 +229,20 @@ namespace ConquerorOfDimension.Networking
             {
                 if (packet.type == (int)NetActionType.AssignPlayerId)
                 {
-                    IReadOnlyList<ulong> ids = NetworkManager.Singleton.ConnectedClientsIds;
-                    for (int i = 0; i < ids.Count; i++)
+                    if (!clientToPlayerId.TryGetValue(senderClientId, out int pid))
                     {
-                        if (ids[i] == senderClientId)
-                        {
-                            SendPacketToClient(senderClientId, new NetActionPacket
-                            {
-                                type = (int)NetActionType.AssignPlayerId,
-                                playerId = i
-                            });
-                            break;
-                        }
+                        pid = clientToPlayerId.Count;
+                        clientToPlayerId[senderClientId] = pid;
                     }
+                    SendPacketToClient(senderClientId, new NetActionPacket
+                    {
+                        type = (int)NetActionType.AssignPlayerId,
+                        playerId = pid
+                    });
                     return;
                 }
 
-                // İstemciden gelen aksiyonu doğrula, uygula ve tüm istemcilere yayınla
-                if (ExecuteAuthoritativeAction(packet))
-                {
-                    BroadcastToClients(packet);
-                }
+                HandleHostAuthoritativeAction(packet);
             }
             else
             {
@@ -243,7 +263,16 @@ namespace ConquerorOfDimension.Networking
 
             if (packet.type == (int)NetActionType.HostEndPlanning)
             {
+                if (packet.intArg1 > 0 && packet.intArg1 != gpm.CurrentDay) return;
                 gpm.ExecuteEndPlanningAuthoritative();
+                return;
+            }
+
+            if (packet.type == (int)NetActionType.SetReady)
+            {
+                if (packet.intArg2 > 0 && packet.intArg2 != gpm.CurrentDay) return;
+                gpm.ExecuteSetPlayerReadyAuthoritative(packet.playerId, packet.intArg1 == 1);
+                if (packet.intArg3 != 0) gpm.ApplyReadyMask(packet.intArg3, packet.intArg2);
                 return;
             }
 
@@ -284,7 +313,7 @@ namespace ConquerorOfDimension.Networking
 
                 case NetActionType.BuildShip:
                     ShipDefinitionSO sDef = gpm.catalog?.GetShip((ShipType)p.intArg1);
-                    return gpm.ExecuteBuildShipAuthoritative(p.playerId, sDef, out _);
+                    return gpm.ExecuteBuildShipAuthoritative(p.playerId, sDef, out _, gpm.FindSettlementById(p.settlementId));
 
                 case NetActionType.RecruitCommander:
                     return gpm.ExecuteRecruitCommanderAuthoritative(p.playerId, out _);
@@ -292,7 +321,7 @@ namespace ConquerorOfDimension.Networking
                 case NetActionType.DispatchMarch:
                     SettlementInstance src = gpm.FindSettlementById(p.settlementId);
                     Region target = gpm.GetRegionById(p.regionId);
-                    return gpm.ExecuteDispatchMarchAuthoritative(p.playerId, src, target, p.floatArg, p.intArg1 == 1, p.intArg2 == 1, out _);
+                    return gpm.ExecuteDispatchMarchAuthoritative(p.playerId, src, target, p.floatArg, p.intArg1 == 1, p.intArg2 == 1, out _, p.strArg);
 
                 case NetActionType.RecallArmy:
                     Army army = gpm.FindArmyById(p.playerId, p.strArg);
@@ -311,6 +340,7 @@ namespace ConquerorOfDimension.Networking
                     return gpm.ExecuteSendTradeAuthoritative(p.playerId, p.intArg1, (ResourceType)p.intArg2, p.intArg3, out _);
 
                 case NetActionType.SetReady:
+                    if (p.intArg2 > 0 && p.intArg2 != gpm.CurrentDay) return false;
                     gpm.ExecuteSetPlayerReadyAuthoritative(p.playerId, p.intArg1 == 1);
                     return true;
 
@@ -329,7 +359,14 @@ namespace ConquerorOfDimension.Networking
                     return true;
 
                 case NetActionType.SendTributeProposal:
-                    return gpm.ExecuteSendTributeProposalAuthoritative(p.playerId, p.intArg1, p.floatArg > 0.5f, (ResourceType)p.intArg2, p.intArg3, int.Parse(p.strArg), out _);
+                    {
+                        string[] parts = string.IsNullOrEmpty(p.strArg) ? new[] { "5", "1" } : p.strArg.Split('|');
+                        int days = parts.Length > 0 && int.TryParse(parts[0], out int dVal) ? dVal : 5;
+                        int flags = parts.Length > 1 && int.TryParse(parts[1], out int fVal) ? fVal : 1;
+                        return gpm.ExecuteSendTributeProposalAuthoritative(
+                            p.playerId, p.intArg1, p.floatArg > 0.5f, (ResourceType)p.intArg2, p.intArg3, days,
+                            (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0, out _);
+                    }
 
                 case NetActionType.RespondTributeProposal:
                     return gpm.ExecuteRespondTributeProposalAuthoritative(p.playerId, p.strArg, p.intArg1 == 1, out _);

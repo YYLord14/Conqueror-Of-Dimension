@@ -94,7 +94,8 @@ namespace ConquerorOfDimension
         Alliance,
         Ceasefire,
         Trade,
-        MilitaryAccess
+        MilitaryAccess,
+        War
     }
 
     public enum MapPreset

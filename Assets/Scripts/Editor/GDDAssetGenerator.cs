@@ -65,7 +65,7 @@ namespace ConquerorOfDimension.EditorTools
             // Ekonomi - Yemek
             AddEconomyBuilding(catalog, "berry_gatherer", "Yemiş Toplayıcısı", new ResourceBundle(10, 0, 0, 0, 0), new ResourceBundle(0, 20, 0, 0, 0), 1);
             AddEconomyBuilding(catalog, "hunter_hut", "Avcı Kulübesi", new ResourceBundle(20, 0, 0, 0, 0), new ResourceBundle(0, 30, 0, 0, 0), 1);
-            AddEconomyBuilding(catalog, "garden", "Bostan", new ResourceBundle(60, 0, 0, 0, 0), new ResourceBundle(0, 40, 0, 0, 0), 1);
+            AddEconomyBuilding(catalog, "garden", "Bostan", new ResourceBundle(60, 0, 0, 0, 0), new ResourceBundle(0, 60, 0, 0, 0), 1);
             AddEconomyBuilding(catalog, "farm", "Tarla", new ResourceBundle(140, 0, 20, 0, 0), new ResourceBundle(0, 110, 0, 0, 0), 4);
             AddEconomyBuilding(catalog, "fishing_boat", "Balıkçı Teknesi", new ResourceBundle(120, 0, 0, 10, 0), new ResourceBundle(0, 40, 0, 0, 0), 1, false, true);
             AddEconomyBuilding(catalog, "fishing_ship", "Balıkçı Gemisi", new ResourceBundle(300, 0, 0, 30, 0), new ResourceBundle(0, 150, 0, 0, 0), 3, false, true);
@@ -96,6 +96,7 @@ namespace ConquerorOfDimension.EditorTools
             AddSpecialBuilding(catalog, "trade_guild", "Ticaret Locası", BuildingCategory.Political, new ResourceBundle(100, 0, 0, 0, 20), unlocksTrade: true);
             AddSpecialBuilding(catalog, "council_hall", "Meclis Binası", BuildingCategory.Political, new ResourceBundle(150, 0, 50, 0, 0), unlocksTreaties: true);
             AddSpecialBuilding(catalog, "commander_guild", "Komutan Locası", BuildingCategory.Political, new ResourceBundle(100, 0, 0, 0, 20), unlocksCommanders: true);
+            AddSpecialBuilding(catalog, "captain_guild", "Kaptan Locası", BuildingCategory.Political, new ResourceBundle(100, 0, 0, 0, 20));
 
             // Kaynak Dönüşüm
             AddConverterBuilding(catalog, "wood_guild", "Odun Locası", new ResourceBundle(100, 0, 0, 0, 0), ResourceType.Wood, false);

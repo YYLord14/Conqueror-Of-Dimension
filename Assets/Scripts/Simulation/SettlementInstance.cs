@@ -45,7 +45,19 @@ namespace ConquerorOfDimension.Simulation
         [Header("İç Binalar, Surlar ve Garnizon")]
         public List<BuildingDefinitionSO> buildings = new List<BuildingDefinitionSO>();
         public List<WallSegmentInstance> walls = new List<WallSegmentInstance>();
+        public List<ShipType> builtShips = new List<ShipType>();
         public Army garrison;
+        public int dailyMilitiaProduction = 0;
+
+        public static readonly ResourceBundle MilitiaCost = new ResourceBundle(20, 30, 20, 0, 0);
+
+        public bool CanProduceMilitia()
+        {
+            if (definition == null) return false;
+            return definition.settlementType == SettlementType.Capital
+                || definition.settlementType == SettlementType.City
+                || definition.settlementType == SettlementType.Fortress;
+        }
 
         public SettlementInstance(
             string settlementId,
@@ -118,8 +130,8 @@ namespace ConquerorOfDimension.Simulation
 
             if (availableWorkers < building.requiredWorkers)
             {
-                reason = L.T($"Not enough local idle population in {sName}! Need: {building.requiredWorkers}, Available: {availableWorkers}.",
-                    $"{sName} yerleşkesinde yeterli boş nüfus yok! Gereken: {building.requiredWorkers}, Mevcut boş: {availableWorkers}.");
+                reason = L.T($"Not enough workers in {sName}! Need: {building.requiredWorkers}, Idle: {availableWorkers}.",
+                    $"{sName} yerleşkesinde yeterli işçi yok! Gereken: {building.requiredWorkers}, Boşta: {availableWorkers}.");
                 return false;
             }
 
@@ -215,10 +227,29 @@ namespace ConquerorOfDimension.Simulation
         public void TransferOwnership(int newOwnerPlayerId)
         {
             ownerPlayerId = newOwnerPlayerId;
+            dailyMilitiaProduction = 0;
             if (garrison != null)
             {
                 garrison.ownerPlayerId = newOwnerPlayerId;
             }
+        }
+
+        public bool RemoveBuildingAt(int index, out BuildingDefinitionSO removed)
+        {
+            removed = null;
+            if (index < 0 || index >= buildings.Count) return false;
+            removed = buildings[index];
+            buildings.RemoveAt(index);
+            return removed != null;
+        }
+
+        public bool RemoveWallAt(int index, out WallSegmentInstance removed)
+        {
+            removed = null;
+            if (index < 0 || index >= walls.Count) return false;
+            removed = walls[index];
+            walls.RemoveAt(index);
+            return removed != null;
         }
     }
 }

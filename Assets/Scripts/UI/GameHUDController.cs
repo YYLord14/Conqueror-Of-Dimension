@@ -1,19 +1,21 @@
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using TMPro;
 using ConquerorOfDimension;
 using ConquerorOfDimension.Managers;
 using ConquerorOfDimension.Networking;
 using ConquerorOfDimension.Simulation;
+using ConquerorOfDimension.Visuals;
 
 namespace ConquerorOfDimension.UI
 {
     public class GameHUDController : MonoBehaviour
     {
         private Canvas overlayCanvas;
-        private TextMeshProUGUI resourcesLineText;
+        private readonly TextMeshProUGUI[] resourceSlotTexts = new TextMeshProUGUI[5];
         private TextMeshProUGUI empireStatsLineText;
         private TextMeshProUGUI phaseText;
         private TextMeshProUGUI hintText;
@@ -29,9 +31,34 @@ namespace ConquerorOfDimension.UI
         private RectTransform warningBanner;
         private TextMeshProUGUI warningBannerText;
 
-        // Savaşlar Tarihi Modalı
+        // Gün Geçişi & Aşama Bildirim Şeridi (Ekranın tam ortasında, her şeyin üstünde)
+        private Canvas topBannerCanvas;
+        private RectTransform toastBanner;
+        private TextMeshProUGUI toastBannerText;
+        private float toastTimer = 0f;
+
+        // Alt Talimat Şeridi (Bölge Seçim Aşaması yönlendirmesi)
+        private RectTransform draftHintBanner;
+        private TextMeshProUGUI draftHintBannerText;
+
+        // ESC Menüsü (Ayarlar, Hakkında, Oyundan Çıkış)
+        private RectTransform escMenuPanel;
+        private RectTransform escMainBox;
+        private RectTransform escSettingsBox;
+        private RectTransform escAboutBox;
+        private Slider escMusicSlider;
+        private Slider escSfxSlider;
+        private TextMeshProUGUI escMusicLabel;
+        private TextMeshProUGUI escSfxLabel;
+        private TextMeshProUGUI escLangLabel;
+        private TextMeshProUGUI escAboutText;
+
+        // Tarihçe Modalı (Savaşlar + Anlaşmalar)
         private RectTransform battleHistoryPanel;
         private TextMeshProUGUI battleHistoryHeaderLabel;
+        private Button historyBattlesTabBtn;
+        private Button historyTreatiesTabBtn;
+        private bool historyShowTreaties = false;
         private RectTransform battleHistoryContent;
 
         // Savaş Sonu Ganimet & Kayıp Raporu Modalı
@@ -58,6 +85,8 @@ namespace ConquerorOfDimension.UI
         private TextMeshProUGUI battleDefenderText;
         private TextMeshProUGUI battleLogText;
         private TextMeshProUGUI hideBattleLabel;
+        private Button confirmBattleButton;
+        private TextMeshProUGUI confirmBattleLabel;
         private readonly List<string> battleLogLines = new List<string>();
         private bool hideBattleViewerByUser = false;
 
@@ -68,10 +97,21 @@ namespace ConquerorOfDimension.UI
             if (GamePhaseManager.Instance != null)
             {
                 GamePhaseManager.Instance.OnPhaseChanged += HandlePhaseChanged;
+                GamePhaseManager.Instance.OnDayChanged += HandleDayChanged;
+                GamePhaseManager.Instance.OnPlayerDefeated += HandlePlayerDefeated;
+                GamePhaseManager.Instance.OnGameOver += HandleGameOver;
                 GamePhaseManager.Instance.OnBattleStepExecuted += HandleBattleStep;
                 GamePhaseManager.Instance.OnBattleCompleted += HandleBattleCompleted;
                 GamePhaseManager.Instance.OnPostBattleReportReady += HandlePostBattleReport;
                 GamePhaseManager.Instance.OnMilitaryAccessDeniedPrompt += HandleMilitaryAccessDeniedPrompt;
+                GamePhaseManager.Instance.OnLast15SecondsWarning += HandleLast15SecondsWarning;
+                GamePhaseManager.Instance.OnBattleConfirmationTick += HandleBattleConfirmationTick;
+
+                if (GamePhaseManager.Instance.CurrentPhase == GamePhase.Draft)
+                {
+                    NotebookSoundFX.PlayDayPassed();
+                    ShowToastBanner(L.T("REGION SELECTION PHASE", "BÖLGE SEÇİM AŞAMASI"), NotebookUITheme.HeaderDark, 4.0f);
+                }
             }
         }
 
@@ -80,16 +120,32 @@ namespace ConquerorOfDimension.UI
             if (GamePhaseManager.Instance != null)
             {
                 GamePhaseManager.Instance.OnPhaseChanged -= HandlePhaseChanged;
+                GamePhaseManager.Instance.OnDayChanged -= HandleDayChanged;
+                GamePhaseManager.Instance.OnPlayerDefeated -= HandlePlayerDefeated;
+                GamePhaseManager.Instance.OnGameOver -= HandleGameOver;
                 GamePhaseManager.Instance.OnBattleStepExecuted -= HandleBattleStep;
                 GamePhaseManager.Instance.OnBattleCompleted -= HandleBattleCompleted;
                 GamePhaseManager.Instance.OnPostBattleReportReady -= HandlePostBattleReport;
                 GamePhaseManager.Instance.OnMilitaryAccessDeniedPrompt -= HandleMilitaryAccessDeniedPrompt;
+                GamePhaseManager.Instance.OnLast15SecondsWarning -= HandleLast15SecondsWarning;
+                GamePhaseManager.Instance.OnBattleConfirmationTick -= HandleBattleConfirmationTick;
             }
         }
 
         private void Update()
         {
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                ToggleEscMenu();
+            }
+
             RefreshTopBar();
+            if (toastTimer > 0f)
+            {
+                toastTimer -= Time.unscaledDeltaTime;
+                if (toastTimer <= 0f && toastBanner != null)
+                    toastBanner.gameObject.SetActive(false);
+            }
         }
 
         private void BuildHUD()
@@ -102,12 +158,42 @@ namespace ConquerorOfDimension.UI
             topBar.offsetMin = Vector2.zero;
             topBar.offsetMax = Vector2.zero;
 
-            resourcesLineText = NotebookUITheme.CreateText("ResourcesLine", topBar, "",
-                15.5f, TextAlignmentOptions.MidlineLeft, NotebookUITheme.InkBlack, FontStyles.Bold);
-            resourcesLineText.rectTransform.anchorMin = new Vector2(0.01f, 0.50f);
-            resourcesLineText.rectTransform.anchorMax = new Vector2(0.45f, 0.96f);
-            resourcesLineText.rectTransform.offsetMin = Vector2.zero;
-            resourcesLineText.rectTransform.offsetMax = Vector2.zero;
+            RectTransform resRow = new GameObject("ResourcesIconRow", typeof(RectTransform), typeof(HorizontalLayoutGroup)).GetComponent<RectTransform>();
+            resRow.SetParent(topBar, false);
+            resRow.anchorMin = new Vector2(0.008f, 0.50f);
+            resRow.anchorMax = new Vector2(0.435f, 0.96f);
+            resRow.offsetMin = Vector2.zero;
+            resRow.offsetMax = Vector2.zero;
+            HorizontalLayoutGroup resHlg = resRow.GetComponent<HorizontalLayoutGroup>();
+            resHlg.spacing = 3f;
+            resHlg.childAlignment = TextAnchor.MiddleLeft;
+            resHlg.childControlWidth = true;
+            resHlg.childControlHeight = true;
+            resHlg.childForceExpandWidth = true;
+            resHlg.childForceExpandHeight = true;
+
+            ResourceType[] resOrder = { ResourceType.Wood, ResourceType.Food, ResourceType.Stone, ResourceType.Iron, ResourceType.Gold };
+            for (int i = 0; i < 5; i++)
+            {
+                GameObject slotGo = new GameObject($"ResSlot_{resOrder[i]}", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+                slotGo.transform.SetParent(resRow, false);
+                HorizontalLayoutGroup sHlg = slotGo.GetComponent<HorizontalLayoutGroup>();
+                sHlg.spacing = 3f;
+                sHlg.childAlignment = TextAnchor.MiddleLeft;
+                sHlg.childControlWidth = true;
+                sHlg.childControlHeight = false;
+                sHlg.childForceExpandWidth = false;
+
+                NotebookUITheme.CreateResourceIcon(slotGo.transform, resOrder[i], 17f);
+                TextMeshProUGUI valTxt = NotebookUITheme.CreateText($"ResVal_{i}", slotGo.transform, "0", 12.5f, TextAlignmentOptions.MidlineLeft, NotebookUITheme.InkBlack, FontStyles.Bold);
+                valTxt.enableAutoSizing = true;
+                valTxt.fontSizeMin = 8f;
+                valTxt.fontSizeMax = 12.5f;
+                LayoutElement vle = valTxt.gameObject.AddComponent<LayoutElement>();
+                vle.flexibleWidth = 1f;
+                vle.preferredHeight = 22f;
+                resourceSlotTexts[i] = valTxt;
+            }
 
             empireStatsLineText = NotebookUITheme.CreateText("EmpireStats", topBar, "",
                 13.5f, TextAlignmentOptions.MidlineLeft, NotebookUITheme.SlateGray, FontStyles.Bold);
@@ -157,6 +243,74 @@ namespace ConquerorOfDimension.UI
 
             BuildBattleScreen();
             BuildExtraPanels();
+            BuildToastBanner();
+            BuildDraftHintBanner();
+            BuildEscMenu();
+        }
+
+        private void BuildToastBanner()
+        {
+            topBannerCanvas = NotebookUITheme.EnsureOverlayCanvas("NotebookTopBannerCanvas", 80);
+            toastBanner = NotebookUITheme.CreatePanel("DayToastBanner", topBannerCanvas.transform, NotebookUITheme.HeaderDark, true, true);
+            toastBanner.anchorMin = new Vector2(0.20f, 0.43f);
+            toastBanner.anchorMax = new Vector2(0.80f, 0.57f);
+            toastBanner.offsetMin = Vector2.zero;
+            toastBanner.offsetMax = Vector2.zero;
+
+            toastBannerText = NotebookUITheme.CreateText("ToastTxt", toastBanner, "", 32f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+            NotebookUITheme.StretchFull(toastBannerText.rectTransform, 12f);
+            toastBanner.gameObject.SetActive(false);
+        }
+
+        private void BuildDraftHintBanner()
+        {
+            draftHintBanner = NotebookUITheme.CreatePanel("DraftHintBanner", overlayCanvas.transform, NotebookUITheme.PaperWhite, true, true);
+            draftHintBanner.anchorMin = new Vector2(0.22f, 0.015f);
+            draftHintBanner.anchorMax = new Vector2(0.78f, 0.075f);
+            draftHintBanner.offsetMin = Vector2.zero;
+            draftHintBanner.offsetMax = Vector2.zero;
+
+            draftHintBannerText = NotebookUITheme.CreateText("DraftHintTxt", draftHintBanner, "", 16f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            NotebookUITheme.StretchFull(draftHintBannerText.rectTransform, 6f);
+            draftHintBanner.gameObject.SetActive(false);
+        }
+
+        private void HandleLast15SecondsWarning()
+        {
+            NotebookSoundFX.PlayBattleAlert();
+            ShowToastBanner(L.T("LAST 15 SECONDS!", "SON 15 SANİYE!"), new Color(0.75f, 0.30f, 0.08f, 0.96f), 3.0f);
+        }
+
+        private void HandleDayChanged(int newDay)
+        {
+            NotebookSoundFX.PlayDayPassed();
+            ShowToastBanner(L.T($"DAY {newDay} HAS BEGUN!", $"GÜN {newDay} BAŞLADI!"), NotebookUITheme.HeaderDark, 3.5f);
+        }
+
+        private void HandlePlayerDefeated(PlayerState defeatedPlayer)
+        {
+            if (defeatedPlayer == null) return;
+            string coloredName = GamePhaseManager.Instance != null
+                ? GamePhaseManager.Instance.GetColoredPlayerName(defeatedPlayer.playerId)
+                : defeatedPlayer.displayName;
+            string msg = L.T($"{coloredName} DEFEATED!", $"{coloredName} YENİLDİ!");
+            ShowToastBanner(msg, new Color(0.62f, 0.14f, 0.14f, 0.96f), 5.0f);
+        }
+
+        private void HandleGameOver(int winnerPlayerId)
+        {
+            VictoryScreenUI.EnsureExists().Show(winnerPlayerId);
+        }
+
+        public void ShowToastBanner(string message, Color bgColor, float duration = 3.5f)
+        {
+            if (toastBanner == null || toastBannerText == null) return;
+            Image img = toastBanner.GetComponent<Image>();
+            if (img != null) img.color = bgColor;
+            toastBannerText.text = message;
+            toastTimer = duration;
+            toastBanner.gameObject.SetActive(true);
+            toastBanner.SetAsLastSibling();
         }
 
         private void BuildBattleScreen()
@@ -228,10 +382,27 @@ namespace ConquerorOfDimension.UI
             }, 14.5f);
             hideBattleLabel = hideBattleBtn.GetComponentInChildren<TextMeshProUGUI>();
             RectTransform hbRt = hideBattleBtn.GetComponent<RectTransform>();
-            hbRt.anchorMin = new Vector2(0.24f, 0.02f);
-            hbRt.anchorMax = new Vector2(0.76f, 0.095f);
+            hbRt.anchorMin = new Vector2(0.04f, 0.02f);
+            hbRt.anchorMax = new Vector2(0.48f, 0.095f);
             hbRt.offsetMin = Vector2.zero;
             hbRt.offsetMax = Vector2.zero;
+
+            confirmBattleButton = NotebookUITheme.CreateButton("ConfirmBattleBtn", battlePanel, "Confirm (5.0s)", () =>
+            {
+                if (GamePhaseManager.Instance != null)
+                {
+                    GamePhaseManager.Instance.ConfirmActiveBattle(GamePhaseManager.Instance.LocalPlayerId);
+                    if (confirmBattleLabel != null) confirmBattleLabel.text = L.T("Confirmed!", "Onaylandı!");
+                    confirmBattleButton.interactable = false;
+                }
+            }, 14.5f, NotebookUITheme.ButtonSelected, Color.white);
+            confirmBattleLabel = confirmBattleButton.GetComponentInChildren<TextMeshProUGUI>();
+            RectTransform cbRt = confirmBattleButton.GetComponent<RectTransform>();
+            cbRt.anchorMin = new Vector2(0.52f, 0.02f);
+            cbRt.anchorMax = new Vector2(0.96f, 0.095f);
+            cbRt.offsetMin = Vector2.zero;
+            cbRt.offsetMax = Vector2.zero;
+            confirmBattleButton.gameObject.SetActive(false);
 
             battlePanel.gameObject.SetActive(false);
         }
@@ -300,36 +471,38 @@ namespace ConquerorOfDimension.UI
                 int foodCost = local.CalculateDailyFoodConsumption(workerFood, soldierFood);
                 int netFood = inc.food - foodCost;
 
-                resourcesLineText.text =
-                    $"{L.T("Wood", "Odun")}: {local.resources.wood} ({FormatDelta(inc.wood)}) | " +
-                    $"{L.T("Food", "Yemek")}: {local.resources.food} ({FormatDelta(netFood)}) | " +
-                    $"{L.T("Stone", "Taş")}: {local.resources.stone} ({FormatDelta(inc.stone)}) | " +
-                    $"{L.T("Iron", "Demir")}: {local.resources.iron} ({FormatDelta(inc.iron)}) | " +
-                    $"{L.T("Gold", "Altın")}: {local.resources.gold} ({FormatDelta(inc.gold)})";
+                ResourceType[] resOrder = { ResourceType.Wood, ResourceType.Food, ResourceType.Stone, ResourceType.Iron, ResourceType.Gold };
+                int[] vals = { local.resources.wood, local.resources.food, local.resources.stone, local.resources.iron, local.resources.gold };
+                int[] deltas = { inc.wood, netFood, inc.stone, inc.iron, inc.gold };
+                for (int i = 0; i < 5; i++)
+                {
+                    if (resourceSlotTexts[i] != null)
+                        resourceSlotTexts[i].text = $"{L.Res(resOrder[i])}: {vals[i]} ({FormatDelta(deltas[i])})";
+                }
 
                 int ownedRegions = gpm.GetRegionsOwnedBy(local.playerId).Count;
                 int shipUsed = local.GetUsedShipSlots(gpm.catalog);
                 int shipCap = local.GetTotalShipCapacity();
-                string pPrefix = L.T("P", "O");
+                string localColored = gpm.GetColoredPlayerName(local.playerId);
                 empireStatsLineText.text =
                     $"{L.T("Time", "Oyun Süresi")}: <b>{matchClock}</b> | " +
-                    $"{L.T("You", "Sen")}: {pPrefix}{local.playerId + 1} | " +
+                    $"{L.T("You", "Sen")}: {localColored} | " +
                     $"{L.T("Pop", "Nüfus")}: {local.GetAvailableWorkers()}/{local.GetTotalPopulation()} | " +
                     $"{L.T("Ships", "Gemi")}: {shipUsed}/{shipCap} | " +
                     $"{L.T("Regions", "Bölge")}: {ownedRegions}";
 
                 switchPlayerLabel.text = isOnline
-                    ? $"{L.T("Online", "Çevrimiçi")}: {pPrefix}{local.playerId + 1}"
-                    : $"{L.T("Player", "Oyuncu")}: {pPrefix}{local.playerId + 1}";
+                    ? $"{L.T("Online", "Çevrimiçi")}: {localColored}"
+                    : $"{L.T("Player", "Oyuncu")}: {localColored}";
             }
 
-            string turnTag = $"{L.T("P", "O")}";
             switch (gpm.CurrentPhase)
             {
                 case GamePhase.Draft:
-                    int draftTurn = DraftManager.Instance != null ? DraftManager.Instance.CurrentTurnPlayerID + 1 : 1;
-                    phaseText.text = L.T($"REGION DRAFT  |  Turn: {turnTag}{draftTurn}  |  {matchClock}",
-                        $"BÖLGE SEÇİMİ  |  Sıra: {turnTag}{draftTurn}  |  {matchClock}");
+                    int draftTurnId = DraftManager.Instance != null ? DraftManager.Instance.CurrentTurnPlayerID : 0;
+                    string draftColored = gpm.GetColoredPlayerName(draftTurnId);
+                    phaseText.text = L.T($"REGION DRAFT  |  Turn: {draftColored}  |  {matchClock}",
+                        $"BÖLGE SEÇİMİ  |  Sıra: {draftColored}  |  {matchClock}");
                     hintText.text = L.T("Pick adjacent regions. Press Enter to chat (Tab: Team/All).",
                         "Bitişik bölgeler seçin. Sohbet için Enter (Tab: Takım/Genel).");
                     primaryPhaseButton.interactable = !isOnline || (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsHost);
@@ -340,8 +513,9 @@ namespace ConquerorOfDimension.UI
                     string reqName = gpm.CurrentRequiredInitialSettlement == SettlementType.Capital
                         ? L.T("Capital (2x2)", "Başkent (2x2)")
                         : L.T("Village (2x2)", "Köy (2x2)");
-                    phaseText.text = L.T($"INITIAL PLACEMENT  |  Turn: {turnTag}{gpm.InitialPlacementPlayerId + 1}  |  {matchClock}",
-                        $"İLK YERLEŞİM  |  Sıra: {turnTag}{gpm.InitialPlacementPlayerId + 1}  |  {matchClock}");
+                    string initColored = gpm.GetColoredPlayerName(gpm.InitialPlacementPlayerId);
+                    phaseText.text = L.T($"INITIAL PLACEMENT  |  Turn: {initColored}  |  {matchClock}",
+                        $"İLK YERLEŞİM  |  Sıra: {initColored}  |  {matchClock}");
                     hintText.text = L.T($"Place {reqName} onto your territory. (Enter: Chat)",
                         $"{reqName} yerleşkesini toprağınıza koyun. (Enter: Sohbet)");
                     primaryPhaseButton.interactable = !isOnline;
@@ -377,8 +551,9 @@ namespace ConquerorOfDimension.UI
 
             if (battleHistoryLabel != null)
             {
-                int count = gpm.BattleHistory != null ? gpm.BattleHistory.Count : 0;
-                battleHistoryLabel.text = L.T($"Battles ({count})", $"Savaşlar ({count})");
+                int count = (gpm.BattleHistory != null ? gpm.BattleHistory.Count : 0) +
+                            (gpm.TreatyHistory != null ? gpm.TreatyHistory.Count : 0);
+                battleHistoryLabel.text = L.T($"History ({count})", $"Tarihçe ({count})");
             }
 
             if (warningBanner != null && local != null)
@@ -388,14 +563,15 @@ namespace ConquerorOfDimension.UI
                 {
                     StringBuilder wb = new StringBuilder();
                     wb.Append(L.T("INCOMING ATTACK: ", "SALDIRI UYARISI: "));
-                    string prefix = L.T("P", "O");
                     for (int i = 0; i < warnings.Count; i++)
                     {
                         if (i > 0) wb.Append("  |  ");
                         IncomingAttackWarning w = warnings[i];
+                        int dispDays = GamePhaseManager.GetDisplayTravelDays(w.remainingDays);
+                        string atkColored = gpm.GetColoredPlayerName(w.attackerPlayerId);
                         wb.Append(L.T(
-                            $"{prefix}{w.attackerPlayerId + 1} -> {w.targetRegionName} (~{w.estimatedTroops} troops, {w.remainingDays}d)",
-                            $"{prefix}{w.attackerPlayerId + 1} -> {w.targetRegionName} (~{w.estimatedTroops} asker, {w.remainingDays} gün)"));
+                            $"{atkColored} -> {w.targetRegionName} (~{w.estimatedTroops} troops, {dispDays}d)",
+                            $"{atkColored} -> {w.targetRegionName} (~{w.estimatedTroops} asker, {dispDays} gün)"));
                     }
                     warningBannerText.text = wb.ToString();
                     warningBanner.gameObject.SetActive(true);
@@ -409,6 +585,46 @@ namespace ConquerorOfDimension.UI
             if (hideBattleLabel != null)
             {
                 hideBattleLabel.text = L.T("Hide Viewer (View Map / Plan)", "İzlemeyi Gizle (Haritaya Bak)");
+            }
+
+            RefreshDraftHintBanner(gpm, isOnline);
+        }
+
+        private void RefreshDraftHintBanner(GamePhaseManager gpm, bool isOnline)
+        {
+            if (draftHintBanner == null || draftHintBannerText == null || gpm == null) return;
+            if (gpm.CurrentPhase != GamePhase.Draft)
+            {
+                if (draftHintBanner.gameObject.activeSelf) draftHintBanner.gameObject.SetActive(false);
+                return;
+            }
+
+            draftHintBanner.gameObject.SetActive(true);
+            DraftManager dm = DraftManager.Instance;
+            int turnId = dm != null ? dm.CurrentTurnPlayerID : 0;
+            string turnColored = gpm.GetColoredPlayerName(turnId);
+
+            if (isOnline && gpm.LocalPlayerId != turnId)
+            {
+                draftHintBannerText.text = L.T(
+                    $"It is not your turn! Currently picking: {turnColored}",
+                    $"Şuan sıra sende değil! Seçim sırası: {turnColored}");
+                return;
+            }
+
+            int ownedCount = dm != null ? dm.GetPlayerRegionCount(turnId) : 0;
+            WorldGridMap grid = NotebookMapBuilder.Instance != null ? NotebookMapBuilder.Instance.GridMap : null;
+            if (ownedCount > 0 && grid != null && grid.HasAnyUnownedAdjacentRegionForPlayer(turnId))
+            {
+                draftHintBannerText.text = L.T(
+                    $"{turnColored}: Pick a region bordering your own territory.",
+                    $"{turnColored}: Kendi bölgene sınır bir yer seç.");
+            }
+            else
+            {
+                draftHintBannerText.text = L.T(
+                    $"{turnColored}: Pick a region.",
+                    $"{turnColored}: Bir bölge seç.");
             }
         }
 
@@ -434,6 +650,39 @@ namespace ConquerorOfDimension.UI
             }
         }
 
+        private void HandleBattleConfirmationTick(BattleState battle, float remainingSec)
+        {
+            if (battlePanel == null || battle == null) return;
+            GamePhaseManager gpm = GamePhaseManager.Instance;
+            if (!hideBattleViewerByUser && !battlePanel.gameObject.activeSelf)
+                battlePanel.gameObject.SetActive(true);
+
+            string atkColored = gpm != null ? gpm.GetColoredPlayerName(battle.attackerPlayerId) : $"P{battle.attackerPlayerId + 1}";
+            string defColored = gpm != null ? gpm.GetColoredPlayerName(battle.defenderPlayerId) : $"P{battle.defenderPlayerId + 1}";
+
+            battleHeaderText.text = L.T($"DEPLOYING AT {battle.regionId}", $"{battle.regionId} — TARAFLAR DİZİLDİ");
+            battleRangeText.text = L.T($"Engagement Range: {battle.currentDistance}", $"Çatışma Mesafesi: {battle.currentDistance}");
+            battleWallText.text = L.T($"Defense Wall HP: {battle.GetRemainingWallHealth()}", $"Savunma Sur Canı: {battle.GetRemainingWallHealth()}");
+            battleAttackerText.text = FormatFormationPanel(L.T($"ATTACKER ({atkColored})", $"SALDIRAN ({atkColored})"), battle.attackerArmy);
+            battleDefenderText.text = battle.isWallSiegeOnly
+                ? $"<b>{L.T("FORTIFICATION WALL / GATE", "SAVUNMA SURU / KAPISI")}</b>"
+                : FormatFormationPanel(L.T($"DEFENDER ({defColored})", $"SAVUNAN ({defColored})"), battle.defenderArmy);
+
+            if (confirmBattleButton != null)
+            {
+                bool active = remainingSec > 0.05f;
+                confirmBattleButton.gameObject.SetActive(active);
+                if (active && confirmBattleButton.interactable && confirmBattleLabel != null)
+                {
+                    confirmBattleLabel.text = L.T($"Confirm ({remainingSec:0.0}s)", $"Onayla ({remainingSec:0.0}sn)");
+                }
+                else if (!active)
+                {
+                    confirmBattleButton.interactable = true;
+                }
+            }
+        }
+
         private void HandleBattleStep(BattleState battle, BattleStepReport report)
         {
             if (battle == null || report == null) return;
@@ -450,14 +699,18 @@ namespace ConquerorOfDimension.UI
                 $"Defense Wall HP: {report.remainingWallHealth}",
                 $"Savunma Sur Canı: {report.remainingWallHealth}");
 
+            GamePhaseManager gpm = GamePhaseManager.Instance;
+            string atkColored = gpm != null ? gpm.GetColoredPlayerName(battle.attackerPlayerId) : $"P{battle.attackerPlayerId + 1}";
+            string defColored = gpm != null ? gpm.GetColoredPlayerName(battle.defenderPlayerId) : $"P{battle.defenderPlayerId + 1}";
+
             battleAttackerText.text = FormatFormationPanel(
-                L.T($"ATTACKER (P{battle.attackerPlayerId + 1})", $"SALDIRAN (O{battle.attackerPlayerId + 1})"),
+                L.T($"ATTACKER ({atkColored})", $"SALDIRAN ({atkColored})"),
                 battle.attackerArmy);
 
             battleDefenderText.text = battle.isWallSiegeOnly
                 ? $"<b>{L.T("FORTIFICATION WALL / GATE", "SAVUNMA SURU / KAPISI")}</b>\n{L.T("Remaining Wall HP", "Kalan Sur Canı")}: {report.remainingWallHealth}\n({L.T("Only Siege Machines can damage walls!", "Sadece Kuşatma Makineleri duvarı kırabilir!")})"
                 : FormatFormationPanel(
-                    L.T($"DEFENDER (P{battle.defenderPlayerId + 1})", $"SAVUNAN (O{battle.defenderPlayerId + 1})"),
+                    L.T($"DEFENDER ({defColored})", $"SAVUNAN ({defColored})"),
                     battle.defenderArmy);
 
             if (!string.IsNullOrEmpty(report.summaryLine))
@@ -535,7 +788,7 @@ namespace ConquerorOfDimension.UI
             NotebookUITheme.StretchFull(warningBannerText.rectTransform, 6f);
             warningBanner.gameObject.SetActive(false);
 
-            // 2) Savaşlar Tarihi Modalı
+            // 2) Tarihçe Modalı (Savaş Tarihleri & Anlaşma Tarihleri)
             battleHistoryPanel = NotebookUITheme.CreatePanel("BattleHistoryPanel", overlayCanvas.transform, NotebookUITheme.PaperWhite, true, true);
             battleHistoryPanel.anchorMin = new Vector2(0.25f, 0.14f);
             battleHistoryPanel.anchorMax = new Vector2(0.79f, 0.86f);
@@ -548,7 +801,7 @@ namespace ConquerorOfDimension.UI
             bhHdr.offsetMin = Vector2.zero;
             bhHdr.offsetMax = Vector2.zero;
 
-            battleHistoryHeaderLabel = NotebookUITheme.CreateText("HistoryHeaderTxt", bhHdr, "BATTLE HISTORY", 19f, TextAlignmentOptions.MidlineLeft, Color.white, FontStyles.Bold);
+            battleHistoryHeaderLabel = NotebookUITheme.CreateText("HistoryHeaderTxt", bhHdr, "HISTORY", 19f, TextAlignmentOptions.MidlineLeft, Color.white, FontStyles.Bold);
             battleHistoryHeaderLabel.rectTransform.anchorMin = new Vector2(0.03f, 0.05f);
             battleHistoryHeaderLabel.rectTransform.anchorMax = new Vector2(0.78f, 0.95f);
             battleHistoryHeaderLabel.rectTransform.offsetMin = Vector2.zero;
@@ -561,7 +814,29 @@ namespace ConquerorOfDimension.UI
             cbhRt.offsetMin = Vector2.zero;
             cbhRt.offsetMax = Vector2.zero;
 
-            battleHistoryContent = CreateScrollList(battleHistoryPanel, new Vector2(0.02f, 0.03f), new Vector2(0.98f, 0.875f));
+            historyBattlesTabBtn = NotebookUITheme.CreateButton("HistoryBattlesTab", battleHistoryPanel, "Battle History", () =>
+            {
+                historyShowTreaties = false;
+                RefreshHistoryModal();
+            }, 14.5f);
+            RectTransform hbTabRt = historyBattlesTabBtn.GetComponent<RectTransform>();
+            hbTabRt.anchorMin = new Vector2(0.02f, 0.81f);
+            hbTabRt.anchorMax = new Vector2(0.49f, 0.88f);
+            hbTabRt.offsetMin = Vector2.zero;
+            hbTabRt.offsetMax = Vector2.zero;
+
+            historyTreatiesTabBtn = NotebookUITheme.CreateButton("HistoryTreatiesTab", battleHistoryPanel, "Treaty History", () =>
+            {
+                historyShowTreaties = true;
+                RefreshHistoryModal();
+            }, 14.5f);
+            RectTransform htTabRt = historyTreatiesTabBtn.GetComponent<RectTransform>();
+            htTabRt.anchorMin = new Vector2(0.51f, 0.81f);
+            htTabRt.anchorMax = new Vector2(0.98f, 0.88f);
+            htTabRt.offsetMin = Vector2.zero;
+            htTabRt.offsetMax = Vector2.zero;
+
+            battleHistoryContent = CreateScrollList(battleHistoryPanel, new Vector2(0.02f, 0.03f), new Vector2(0.98f, 0.795f));
             battleHistoryPanel.gameObject.SetActive(false);
 
             // 3) Savaş Sonu Ganimet & Kayıp Bildirimi Modalı
@@ -695,8 +970,25 @@ namespace ConquerorOfDimension.UI
             bool nextOpen = !battleHistoryPanel.gameObject.activeSelf;
             battleHistoryPanel.gameObject.SetActive(nextOpen);
             if (!nextOpen) return;
+            RefreshHistoryModal();
+        }
 
-            battleHistoryHeaderLabel.text = L.T("BATTLE HISTORY", "SAVAŞLAR TARİHİ");
+        private void RefreshHistoryModal()
+        {
+            battleHistoryHeaderLabel.text = L.T("HISTORY", "TARİHÇE");
+
+            if (historyBattlesTabBtn != null)
+            {
+                historyBattlesTabBtn.GetComponentInChildren<TextMeshProUGUI>().text = L.T("Battle History", "Savaş Tarihleri");
+                historyBattlesTabBtn.GetComponent<Image>().color = !historyShowTreaties ? NotebookUITheme.ButtonSelected : NotebookUITheme.ButtonNormal;
+                historyBattlesTabBtn.GetComponentInChildren<TextMeshProUGUI>().color = !historyShowTreaties ? Color.white : NotebookUITheme.InkBlack;
+            }
+            if (historyTreatiesTabBtn != null)
+            {
+                historyTreatiesTabBtn.GetComponentInChildren<TextMeshProUGUI>().text = L.T("Treaty History", "Anlaşma Tarihleri");
+                historyTreatiesTabBtn.GetComponent<Image>().color = historyShowTreaties ? NotebookUITheme.ButtonSelected : NotebookUITheme.ButtonNormal;
+                historyTreatiesTabBtn.GetComponentInChildren<TextMeshProUGUI>().color = historyShowTreaties ? Color.white : NotebookUITheme.InkBlack;
+            }
 
             for (int i = battleHistoryContent.childCount - 1; i >= 0; i--)
             {
@@ -704,6 +996,30 @@ namespace ConquerorOfDimension.UI
             }
 
             GamePhaseManager gpm = GamePhaseManager.Instance;
+            if (historyShowTreaties)
+            {
+                if (gpm == null || gpm.TreatyHistory.Count == 0)
+                {
+                    RectTransform emptyRow = NotebookUITheme.CreatePanel("EmptyTreatyHistory", battleHistoryContent, NotebookUITheme.CardSurface, true);
+                    emptyRow.gameObject.AddComponent<LayoutElement>().preferredHeight = 60f;
+                    TextMeshProUGUI txt = NotebookUITheme.CreateText("EmptyTxt", emptyRow,
+                        L.T("No treaties or wars recorded yet.", "Henüz hiçbir anlaşma veya savaş ilanı kaydedilmedi."), 15f, TextAlignmentOptions.Center);
+                    NotebookUITheme.StretchFull(txt.rectTransform, 8f);
+                    return;
+                }
+
+                for (int i = gpm.TreatyHistory.Count - 1; i >= 0; i--)
+                {
+                    TreatyHistoryEntry th = gpm.TreatyHistory[i];
+                    RectTransform card = NotebookUITheme.CreatePanel($"THist_{i}", battleHistoryContent, NotebookUITheme.CardSurface, true);
+                    card.gameObject.AddComponent<LayoutElement>().preferredHeight = 64f;
+                    string msg = L.CurrentLanguage == GameLanguage.Turkish ? th.summaryTr : th.summaryEn;
+                    TextMeshProUGUI txt = NotebookUITheme.CreateText("THistTxt", card, $"<b>{L.T("Day", "Gün")} {th.day}:</b> {msg}", 14.5f, TextAlignmentOptions.MidlineLeft);
+                    NotebookUITheme.StretchFull(txt.rectTransform, 8f);
+                }
+                return;
+            }
+
             if (gpm == null || gpm.BattleHistory.Count == 0)
             {
                 RectTransform emptyRow = NotebookUITheme.CreatePanel("EmptyHistory", battleHistoryContent, NotebookUITheme.CardSurface, true);
@@ -715,7 +1031,6 @@ namespace ConquerorOfDimension.UI
                 return;
             }
 
-            string pPrefix = L.T("P", "O");
             for (int i = gpm.BattleHistory.Count - 1; i >= 0; i--)
             {
                 BattleHistoryEntry e = gpm.BattleHistory[i];
@@ -723,9 +1038,9 @@ namespace ConquerorOfDimension.UI
                 LayoutElement le = card.gameObject.AddComponent<LayoutElement>();
                 le.preferredHeight = 98f;
 
-                string atkTag = $"{pPrefix}{e.attackerPlayerId + 1}";
-                string defTag = $"{pPrefix}{e.defenderPlayerId + 1}";
-                string winTag = $"{pPrefix}{e.winnerPlayerId + 1}";
+                string atkTag = gpm.GetColoredPlayerName(e.attackerPlayerId);
+                string defTag = gpm.GetColoredPlayerName(e.defenderPlayerId);
+                string winTag = gpm.GetColoredPlayerName(e.winnerPlayerId);
                 string capturedStr = (e.capturedBuildingNames != null && e.capturedBuildingNames.Count > 0)
                     ? string.Join(", ", e.capturedBuildingNames)
                     : L.T("None", "Yok");
@@ -737,7 +1052,7 @@ namespace ConquerorOfDimension.UI
                     $"{L.T("Loot", "Ganimet")}: {e.lootedResources.wood}W {e.lootedResources.food}F {e.lootedResources.stone}S {e.lootedResources.iron}I {e.lootedResources.gold}G  |  " +
                     $"{L.T("Buildings", "Binalar")}: {capturedStr}";
 
-                TextMeshProUGUI txt = NotebookUITheme.CreateText("HistTxt", card, line, 13.5f, TextAlignmentOptions.MidlineLeft);
+                TextMeshProUGUI txt = NotebookUITheme.CreateText("HistTxt", card, line, 14f, TextAlignmentOptions.MidlineLeft);
                 NotebookUITheme.StretchFull(txt.rectTransform, 8f);
             }
         }
@@ -828,10 +1143,13 @@ namespace ConquerorOfDimension.UI
             }
             else
             {
+                string atkName = gpm != null ? gpm.GetColoredPlayerName(e.attackerPlayerId) : $"P{e.attackerPlayerId + 1}";
+                string defName = gpm != null ? gpm.GetColoredPlayerName(e.defenderPlayerId) : $"P{e.defenderPlayerId + 1}";
+                string winName = gpm != null ? gpm.GetColoredPlayerName(e.winnerPlayerId) : $"P{e.winnerPlayerId + 1}";
                 postBattleHeaderLabel.text = L.T("BATTLE SUMMARY", "SAVAŞ RAPORU");
                 sb.AppendLine($"<b>{e.regionName} ({e.settlementName})</b> — {L.T("Day", "Gün")} {e.dayNumber}");
-                sb.AppendLine($"{pPrefix} {e.attackerPlayerId + 1} ({e.initialAttackerTroops}, -{e.attackerLost}) vs {pPrefix} {e.defenderPlayerId + 1} ({e.initialDefenderTroops}, -{e.defenderLost})");
-                sb.AppendLine($"<b>{L.T("Winner", "Kazanan")}:</b> {pPrefix} {e.winnerPlayerId + 1}");
+                sb.AppendLine($"{atkName} ({e.initialAttackerTroops}, -{e.attackerLost}) vs {defName} ({e.initialDefenderTroops}, -{e.defenderLost})");
+                sb.AppendLine($"<b>{L.T("Winner", "Kazanan")}:</b> {winName}");
                 sb.AppendLine($"<b>{L.T("Loot", "Ganimet")}:</b> {lootText}");
             }
 
@@ -849,7 +1167,7 @@ namespace ConquerorOfDimension.UI
             if (isOnline && (local == null || local.playerId != requesterId)) return;
 
             ultimatumTargetPlayerId = targetPlayerId;
-            string targetName = $"{L.T("Player", "Oyuncu")} {targetPlayerId + 1}";
+            string targetName = gpm != null ? gpm.GetColoredPlayerName(targetPlayerId) : $"{L.T("Player", "Oyuncu")} {targetPlayerId + 1}";
             passageUltimatumHeaderLabel.text = L.T("MILITARY ACCESS DENIED", "GEÇİŞ İZNİ REDDEDİLDİ");
             passageUltimatumBodyText.text = L.T(
                 $"{targetName} rejected your request for troop passage.\nDeclare war on {targetName} or withdraw?",
@@ -857,6 +1175,231 @@ namespace ConquerorOfDimension.UI
             passageDeclareWarLabel.text = L.T("Declare War", "Savaş Aç");
             passageWithdrawLabel.text = L.T("Cancel", "Vazgeç");
             passageUltimatumPanel.gameObject.SetActive(true);
+        }
+
+        private void BuildEscMenu()
+        {
+            Canvas menuCanvas = topBannerCanvas != null ? topBannerCanvas : overlayCanvas;
+            escMenuPanel = NotebookUITheme.CreatePanel("EscMenuOverlay", menuCanvas.transform, new Color(0.08f, 0.08f, 0.10f, 0.55f), false, true);
+            escMenuPanel.anchorMin = Vector2.zero;
+            escMenuPanel.anchorMax = Vector2.one;
+            escMenuPanel.offsetMin = Vector2.zero;
+            escMenuPanel.offsetMax = Vector2.zero;
+
+            // Ana ESC kutusu
+            escMainBox = NotebookUITheme.CreatePanel("EscMainBox", escMenuPanel, NotebookUITheme.PaperWhite, true, true);
+            escMainBox.anchorMin = new Vector2(0.36f, 0.25f);
+            escMainBox.anchorMax = new Vector2(0.64f, 0.75f);
+            escMainBox.offsetMin = Vector2.zero;
+            escMainBox.offsetMax = Vector2.zero;
+
+            TextMeshProUGUI title = NotebookUITheme.CreateText("EscTitle", escMainBox, L.T("GAME MENU", "OYUN MENÜSÜ"), 22f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            title.rectTransform.anchorMin = new Vector2(0.06f, 0.80f);
+            title.rectTransform.anchorMax = new Vector2(0.94f, 0.94f);
+            title.rectTransform.offsetMin = Vector2.zero;
+            title.rectTransform.offsetMax = Vector2.zero;
+
+            Button resumeBtn = NotebookUITheme.CreateButton("EscResumeBtn", escMainBox, L.T("Resume", "Devam Et"), () => ToggleEscMenu(false), 16f, NotebookUITheme.ButtonSelected, Color.white);
+            RectTransform rRt = resumeBtn.GetComponent<RectTransform>();
+            rRt.anchorMin = new Vector2(0.12f, 0.62f);
+            rRt.anchorMax = new Vector2(0.88f, 0.75f);
+            rRt.offsetMin = Vector2.zero;
+            rRt.offsetMax = Vector2.zero;
+
+            Button settingsBtn = NotebookUITheme.CreateButton("EscSettingsBtn", escMainBox, L.T("Settings", "Ayarlar"), () =>
+            {
+                escMainBox.gameObject.SetActive(false);
+                escSettingsBox.gameObject.SetActive(true);
+                RefreshEscMenuTexts();
+            }, 16f);
+            RectTransform sRt = settingsBtn.GetComponent<RectTransform>();
+            sRt.anchorMin = new Vector2(0.12f, 0.45f);
+            sRt.anchorMax = new Vector2(0.88f, 0.58f);
+            sRt.offsetMin = Vector2.zero;
+            sRt.offsetMax = Vector2.zero;
+
+            Button aboutBtn = NotebookUITheme.CreateButton("EscAboutBtn", escMainBox, L.T("About", "Hakkında"), () =>
+            {
+                escMainBox.gameObject.SetActive(false);
+                escAboutBox.gameObject.SetActive(true);
+                RefreshEscMenuTexts();
+            }, 16f);
+            RectTransform aRt = aboutBtn.GetComponent<RectTransform>();
+            aRt.anchorMin = new Vector2(0.12f, 0.28f);
+            aRt.anchorMax = new Vector2(0.88f, 0.41f);
+            aRt.offsetMin = Vector2.zero;
+            aRt.offsetMax = Vector2.zero;
+
+            Button exitBtn = NotebookUITheme.CreateButton("EscExitBtn", escMainBox, L.T("Exit to Menu", "Ana Menüye Dön / Çıkış"), () =>
+            {
+                if (OnlineSessionManager.Instance != null)
+                {
+                    _ = OnlineSessionManager.Instance.LeaveRoomAsync();
+                }
+                SceneManager.LoadScene("MainManu");
+            }, 15f, new Color(0.65f, 0.16f, 0.16f, 1f), Color.white);
+            RectTransform eRt = exitBtn.GetComponent<RectTransform>();
+            eRt.anchorMin = new Vector2(0.12f, 0.09f);
+            eRt.anchorMax = new Vector2(0.88f, 0.22f);
+            eRt.offsetMin = Vector2.zero;
+            eRt.offsetMax = Vector2.zero;
+
+            // Ayarlar kutusu
+            escSettingsBox = NotebookUITheme.CreatePanel("EscSettingsBox", escMenuPanel, NotebookUITheme.PaperWhite, true, true);
+            escSettingsBox.anchorMin = new Vector2(0.32f, 0.20f);
+            escSettingsBox.anchorMax = new Vector2(0.68f, 0.80f);
+            escSettingsBox.offsetMin = Vector2.zero;
+            escSettingsBox.offsetMax = Vector2.zero;
+
+            TextMeshProUGUI sTitle = NotebookUITheme.CreateText("EscSetTitle", escSettingsBox, L.T("SETTINGS", "AYARLAR"), 21f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            sTitle.rectTransform.anchorMin = new Vector2(0.06f, 0.84f);
+            sTitle.rectTransform.anchorMax = new Vector2(0.94f, 0.95f);
+            sTitle.rectTransform.offsetMin = Vector2.zero;
+            sTitle.rectTransform.offsetMax = Vector2.zero;
+
+            float initMusic = BackgroundMusic.Instance != null ? BackgroundMusic.Instance.Volume : 0.6f;
+            escMusicLabel = NotebookUITheme.CreateText("EscMusicLbl", escSettingsBox, "", 15f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
+            escMusicLabel.rectTransform.anchorMin = new Vector2(0.08f, 0.72f);
+            escMusicLabel.rectTransform.anchorMax = new Vector2(0.92f, 0.81f);
+            escMusicLabel.rectTransform.offsetMin = Vector2.zero;
+            escMusicLabel.rectTransform.offsetMax = Vector2.zero;
+
+            escMusicSlider = NotebookUITheme.CreateSlider("EscMusicSlider", escSettingsBox, 0f, 1f, initMusic, val =>
+            {
+                BackgroundMusic.Instance?.SetVolume(val);
+                RefreshEscMenuTexts();
+            });
+            RectTransform msRt = escMusicSlider.GetComponent<RectTransform>();
+            msRt.anchorMin = new Vector2(0.08f, 0.63f);
+            msRt.anchorMax = new Vector2(0.92f, 0.70f);
+            msRt.offsetMin = Vector2.zero;
+            msRt.offsetMax = Vector2.zero;
+
+            float initSfx = NotebookSoundFX.Volume;
+            escSfxLabel = NotebookUITheme.CreateText("EscSfxLbl", escSettingsBox, "", 15f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
+            escSfxLabel.rectTransform.anchorMin = new Vector2(0.08f, 0.51f);
+            escSfxLabel.rectTransform.anchorMax = new Vector2(0.92f, 0.60f);
+            escSfxLabel.rectTransform.offsetMin = Vector2.zero;
+            escSfxLabel.rectTransform.offsetMax = Vector2.zero;
+
+            escSfxSlider = NotebookUITheme.CreateSlider("EscSfxSlider", escSettingsBox, 0f, 1f, initSfx, val =>
+            {
+                NotebookSoundFX.SetVolume(val);
+                RefreshEscMenuTexts();
+            });
+            RectTransform ssRt = escSfxSlider.GetComponent<RectTransform>();
+            ssRt.anchorMin = new Vector2(0.08f, 0.42f);
+            ssRt.anchorMax = new Vector2(0.92f, 0.49f);
+            ssRt.offsetMin = Vector2.zero;
+            ssRt.offsetMax = Vector2.zero;
+
+            escLangLabel = NotebookUITheme.CreateText("EscLangLbl", escSettingsBox, "", 15f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
+            escLangLabel.rectTransform.anchorMin = new Vector2(0.08f, 0.30f);
+            escLangLabel.rectTransform.anchorMax = new Vector2(0.92f, 0.39f);
+            escLangLabel.rectTransform.offsetMin = Vector2.zero;
+            escLangLabel.rectTransform.offsetMax = Vector2.zero;
+
+            GameLanguage[] langs = { GameLanguage.Turkish, GameLanguage.English, GameLanguage.Spanish, GameLanguage.Portuguese, GameLanguage.Korean, GameLanguage.Japanese };
+            string[] langNames = { "TR", "EN", "ES", "PT", "KO", "JA" };
+            for (int i = 0; i < langs.Length; i++)
+            {
+                GameLanguage captured = langs[i];
+                Button lb = NotebookUITheme.CreateButton($"EscLang_{langNames[i]}", escSettingsBox, langNames[i], () =>
+                {
+                    L.SetLanguage(captured);
+                    RefreshEscMenuTexts();
+                }, 13f);
+                RectTransform lrt = lb.GetComponent<RectTransform>();
+                float x0 = 0.08f + i * 0.142f;
+                lrt.anchorMin = new Vector2(x0, 0.18f);
+                lrt.anchorMax = new Vector2(x0 + 0.13f, 0.28f);
+                lrt.offsetMin = Vector2.zero;
+                lrt.offsetMax = Vector2.zero;
+            }
+
+            Button setBackBtn = NotebookUITheme.CreateButton("EscSetBackBtn", escSettingsBox, L.T("Back", "Geri"), () =>
+            {
+                escSettingsBox.gameObject.SetActive(false);
+                escMainBox.gameObject.SetActive(true);
+            }, 15f);
+            RectTransform sbRt = setBackBtn.GetComponent<RectTransform>();
+            sbRt.anchorMin = new Vector2(0.28f, 0.05f);
+            sbRt.anchorMax = new Vector2(0.72f, 0.14f);
+            sbRt.offsetMin = Vector2.zero;
+            sbRt.offsetMax = Vector2.zero;
+            escSettingsBox.gameObject.SetActive(false);
+
+            // Hakkında kutusu
+            escAboutBox = NotebookUITheme.CreatePanel("EscAboutBox", escMenuPanel, NotebookUITheme.PaperWhite, true, true);
+            escAboutBox.anchorMin = new Vector2(0.30f, 0.24f);
+            escAboutBox.anchorMax = new Vector2(0.70f, 0.76f);
+            escAboutBox.offsetMin = Vector2.zero;
+            escAboutBox.offsetMax = Vector2.zero;
+
+            TextMeshProUGUI abTitle = NotebookUITheme.CreateText("EscAboutTitle", escAboutBox, L.T("ABOUT", "HAKKINDA"), 21f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            abTitle.rectTransform.anchorMin = new Vector2(0.06f, 0.82f);
+            abTitle.rectTransform.anchorMax = new Vector2(0.94f, 0.94f);
+            abTitle.rectTransform.offsetMin = Vector2.zero;
+            abTitle.rectTransform.offsetMax = Vector2.zero;
+
+            escAboutText = NotebookUITheme.CreateText("EscAboutBody", escAboutBox, "", 14.5f, TextAlignmentOptions.TopLeft);
+            escAboutText.rectTransform.anchorMin = new Vector2(0.07f, 0.20f);
+            escAboutText.rectTransform.anchorMax = new Vector2(0.93f, 0.79f);
+            escAboutText.rectTransform.offsetMin = Vector2.zero;
+            escAboutText.rectTransform.offsetMax = Vector2.zero;
+
+            Button abBackBtn = NotebookUITheme.CreateButton("EscAbBackBtn", escAboutBox, L.T("Back", "Geri"), () =>
+            {
+                escAboutBox.gameObject.SetActive(false);
+                escMainBox.gameObject.SetActive(true);
+            }, 15f);
+            RectTransform abbRt = abBackBtn.GetComponent<RectTransform>();
+            abbRt.anchorMin = new Vector2(0.28f, 0.06f);
+            abbRt.anchorMax = new Vector2(0.72f, 0.16f);
+            abbRt.offsetMin = Vector2.zero;
+            abbRt.offsetMax = Vector2.zero;
+            escAboutBox.gameObject.SetActive(false);
+
+            escMenuPanel.gameObject.SetActive(false);
+        }
+
+        private void ToggleEscMenu(bool? forceState = null)
+        {
+            if (escMenuPanel == null) return;
+            bool next = forceState ?? !escMenuPanel.gameObject.activeSelf;
+            escMenuPanel.gameObject.SetActive(next);
+            if (next)
+            {
+                escMainBox.gameObject.SetActive(true);
+                escSettingsBox.gameObject.SetActive(false);
+                escAboutBox.gameObject.SetActive(false);
+                RefreshEscMenuTexts();
+                escMenuPanel.SetAsLastSibling();
+            }
+        }
+
+        private void RefreshEscMenuTexts()
+        {
+            if (escMusicLabel != null)
+            {
+                int mv = Mathf.RoundToInt((BackgroundMusic.Instance != null ? BackgroundMusic.Instance.Volume : 0.6f) * 100f);
+                escMusicLabel.text = L.T($"Music Volume: {mv}%", $"Müzik Sesi: %{mv}");
+            }
+            if (escSfxLabel != null)
+            {
+                int sv = Mathf.RoundToInt(NotebookSoundFX.Volume * 100f);
+                escSfxLabel.text = L.T($"SFX Volume: {sv}%", $"Efekt Sesi: %{sv}");
+            }
+            if (escLangLabel != null)
+            {
+                escLangLabel.text = L.T("Language:", "Dil Seçimi:");
+            }
+            if (escAboutText != null)
+            {
+                escAboutText.text = L.T(
+                    "<b>Conqueror Of Dimension</b>\nTurn-based strategy on graph paper.\n\n• Claim regions and establish settlements.\n• Build economy, recruit armies and militias.\n• Siege enemy walls and conquer settlements one by one.",
+                    "<b>Conqueror Of Dimension</b>\nKareli defter üzerinde sıra tabanlı strateji oyunu.\n\n• Bölgeleri fethedin ve yerleşkeler kurun.\n• Ekonomiyi güçlendirin, ordular ve milisler yetiştirin.\n• Düşman surlarını yıkın ve yerleşkeleri tek tek kuşatıp ele geçirin.");
+            }
         }
     }
 }

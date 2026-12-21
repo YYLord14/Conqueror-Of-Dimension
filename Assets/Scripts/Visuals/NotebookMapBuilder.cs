@@ -895,36 +895,9 @@ namespace ConquerorOfDimension.Visuals
                 mr.sharedMaterial = landMat;
                 mr.sortingOrder = 0;
 
-                List<List<Vector2>> loops = TraceRegionPerimeterLoops(idx, inset: 0.018f);
                 List<LineRenderer> borderRenderers = new List<LineRenderer>();
-
-                for (int l = 0; l < loops.Count; l++)
-                {
-                    List<Vector2> loop = loops[l];
-                    if (loop.Count < 3) continue;
-
-                    GameObject borderGo = new GameObject($"Border_{l}");
-                    borderGo.transform.SetParent(reg.transform, false);
-
-                    LineRenderer lr = borderGo.AddComponent<LineRenderer>();
-                    lr.useWorldSpace = true;
-                    lr.loop = true;
-                    lr.positionCount = loop.Count;
-                    lr.startWidth = 0.032f;
-                    lr.endWidth = 0.032f;
-                    lr.numCornerVertices = 1;
-                    lr.sortingOrder = 4;
-                    lr.material = new Material(lineShader);
-                    Color ink = new Color(0.13f, 0.13f, 0.14f, 1f);
-                    lr.startColor = ink;
-                    lr.endColor = ink;
-
-                    for (int p = 0; p < loop.Count; p++)
-                    {
-                        lr.SetPosition(p, new Vector3(loop[p].x, loop[p].y, -0.05f));
-                    }
-                    borderRenderers.Add(lr);
-                }
+                List<Region.BorderSegmentBinding> segmentBindings = new List<Region.BorderSegmentBinding>();
+                BuildNeighborAwareRegionBorders(idx, cells, reg.transform, lineShader, borderRenderers, segmentBindings);
 
                 GameObject labelGo = new GameObject("MapLabel");
                 labelGo.transform.SetParent(reg.transform, false);
@@ -938,7 +911,98 @@ namespace ConquerorOfDimension.Visuals
                 tmp.rectTransform.sizeDelta = new Vector2(1.4f, 0.85f);
                 tmp.sortingOrder = 5;
 
-                reg.BindBorderVisuals(mr, borderRenderers, tmp);
+                reg.BindBorderVisuals(mr, borderRenderers, tmp, segmentBindings);
+            }
+        }
+
+        private void BuildNeighborAwareRegionBorders(
+            int regionIdx,
+            List<Vector2Int> cells,
+            Transform parent,
+            Shader lineShader,
+            List<LineRenderer> outRenderers,
+            List<Region.BorderSegmentBinding> outBindings)
+        {
+            if (GridMap == null || cells == null || cells.Count == 0) return;
+
+            // Kenarları komşu bölge indeksine göre grupla: -1 = deniz/harita dışı, >= 0 = komşu bölge
+            var edgesByNeighbor = new Dictionary<int, List<(Vector3 a, Vector3 b)>>();
+            float ts = TileSize;
+            float inset = 0.018f;
+            Vector2 org = MapOrigin;
+
+            void AddSeg(int neighborIdx, Vector3 a, Vector3 b)
+            {
+                if (!edgesByNeighbor.TryGetValue(neighborIdx, out var list))
+                {
+                    list = new List<(Vector3 a, Vector3 b)>();
+                    edgesByNeighbor[neighborIdx] = list;
+                }
+                list.Add((a, b));
+            }
+
+            int GetRegionAtSafe(int gx, int gy)
+            {
+                return GridMap.GetRegionIndex(gx, gy);
+            }
+
+            for (int i = 0; i < cells.Count; i++)
+            {
+                int x = cells[i].x;
+                int y = cells[i].y;
+                float x0 = org.x + x * ts;
+                float y0 = org.y + y * ts;
+                float x1 = x0 + ts;
+                float y1 = y0 + ts;
+
+                int nSouth = GetRegionAtSafe(x, y - 1);
+                if (nSouth != regionIdx)
+                    AddSeg(nSouth, new Vector3(x0, y0 + inset, -0.05f), new Vector3(x1, y0 + inset, -0.05f));
+
+                int nNorth = GetRegionAtSafe(x, y + 1);
+                if (nNorth != regionIdx)
+                    AddSeg(nNorth, new Vector3(x0, y1 - inset, -0.05f), new Vector3(x1, y1 - inset, -0.05f));
+
+                int nWest = GetRegionAtSafe(x - 1, y);
+                if (nWest != regionIdx)
+                    AddSeg(nWest, new Vector3(x0 + inset, y0, -0.05f), new Vector3(x0 + inset, y1, -0.05f));
+
+                int nEast = GetRegionAtSafe(x + 1, y);
+                if (nEast != regionIdx)
+                    AddSeg(nEast, new Vector3(x1 - inset, y0, -0.05f), new Vector3(x1 - inset, y1, -0.05f));
+            }
+
+            Color ink = new Color(0.13f, 0.13f, 0.14f, 1f);
+            int segCounter = 0;
+            foreach (var kvp in edgesByNeighbor)
+            {
+                int neighborIdx = kvp.Key;
+                List<(Vector3 a, Vector3 b)> segs = kvp.Value;
+                for (int s = 0; s < segs.Count; s++)
+                {
+                    GameObject borderGo = new GameObject($"Border_{neighborIdx}_{segCounter++}");
+                    borderGo.transform.SetParent(parent, false);
+                    LineRenderer lr = borderGo.AddComponent<LineRenderer>();
+                    lr.useWorldSpace = true;
+                    lr.loop = false;
+                    lr.positionCount = 2;
+                    lr.startWidth = 0.032f;
+                    lr.endWidth = 0.032f;
+                    lr.numCapVertices = 1;
+                    lr.sortingOrder = 4;
+                    lr.material = new Material(lineShader);
+                    lr.startColor = ink;
+                    lr.endColor = ink;
+                    lr.SetPosition(0, segs[s].a);
+                    lr.SetPosition(1, segs[s].b);
+
+                    outRenderers.Add(lr);
+                    outBindings.Add(new Region.BorderSegmentBinding
+                    {
+                        line = lr,
+                        neighborRegionIndex = neighborIdx
+                    });
+                }
             }
         }
 
@@ -1315,6 +1379,72 @@ namespace ConquerorOfDimension.Visuals
                     bodyTf.localScale = new Vector3(sx, sy, 1f);
                 }
             }
+
+            // Mini-bölge sınırı: Yerleşke sahibi bölge sahibinden farklıysa etrafına oyuncu renginde kare sınır çiz
+            bool isMiniTerritory = false;
+            if (GamePhaseManager.Instance != null)
+            {
+                Region reg = GamePhaseManager.Instance.GetRegionById(settlement.regionId);
+                if (reg != null && reg.ownerPlayerID != settlement.ownerPlayerId)
+                {
+                    isMiniTerritory = true;
+                }
+            }
+
+            Transform miniTf = go.transform.Find("MiniBorder");
+            if (isMiniTerritory)
+            {
+                LineRenderer miniLr;
+                if (miniTf == null)
+                {
+                    GameObject miniGo = new GameObject("MiniBorder");
+                    miniGo.transform.SetParent(go.transform, false);
+                    miniLr = miniGo.AddComponent<LineRenderer>();
+                    miniLr.useWorldSpace = false;
+                    miniLr.loop = true;
+                    miniLr.positionCount = 4;
+                    miniLr.startWidth = 0.055f;
+                    miniLr.endWidth = 0.055f;
+                    miniLr.numCornerVertices = 2;
+                    miniLr.sortingOrder = 8;
+                    miniLr.material = new Material(Shader.Find("Sprites/Default"));
+
+                    GameObject bgGo = new GameObject("MiniFill");
+                    bgGo.transform.SetParent(miniGo.transform, false);
+                    SpriteRenderer bgSr = bgGo.AddComponent<SpriteRenderer>();
+                    bgSr.sprite = NotebookTextureGenerator.GetWhiteSquareSprite();
+                    bgSr.sortingOrder = 5;
+                }
+                else
+                {
+                    miniTf.gameObject.SetActive(true);
+                    miniLr = miniTf.GetComponent<LineRenderer>();
+                }
+
+                float hw = settlement.width * TileSize * 0.54f;
+                float hh = settlement.height * TileSize * 0.54f;
+                if (miniLr != null)
+                {
+                    miniLr.startColor = ownerColor;
+                    miniLr.endColor = ownerColor;
+                    miniLr.SetPosition(0, new Vector3(-hw, -hh, -0.02f));
+                    miniLr.SetPosition(1, new Vector3(hw, -hh, -0.02f));
+                    miniLr.SetPosition(2, new Vector3(hw, hh, -0.02f));
+                    miniLr.SetPosition(3, new Vector3(-hw, hh, -0.02f));
+                }
+
+                Transform fillTf = (miniTf != null ? miniTf : go.transform.Find("MiniBorder")).Find("MiniFill");
+                if (fillTf != null)
+                {
+                    fillTf.localScale = new Vector3(hw * 2f, hh * 2f, 1f);
+                    SpriteRenderer fillSr = fillTf.GetComponent<SpriteRenderer>();
+                    if (fillSr != null) fillSr.color = new Color(ownerColor.r, ownerColor.g, ownerColor.b, 0.22f);
+                }
+            }
+            else if (miniTf != null)
+            {
+                miniTf.gameObject.SetActive(false);
+            }
         }
 
         public void RefreshPlayerShips(List<PlayerState> players, System.Func<int, Color> getPlayerColor)
@@ -1371,20 +1501,49 @@ namespace ConquerorOfDimension.Visuals
                     }
                 }
 
-                // 2) Askeri ve Taşıma gemileri (ülke renginde)
-                List<ShipType> shipList = new List<ShipType>();
-                foreach (var kvp in player.ships)
+                // 2) Askeri ve Taşıma gemileri (üretildikleri limanın yanında, ülke renginde)
+                var remainingShips = new Dictionary<ShipType, int>(player.ships);
+                int shipIdx = 0;
+
+                for (int si = 0; si < player.settlements.Count; si++)
                 {
-                    for (int c = 0; c < kvp.Value; c++) shipList.Add(kvp.Key);
+                    SettlementInstance harbor = player.settlements[si];
+                    if (harbor == null || harbor.builtShips == null || harbor.builtShips.Count == 0) continue;
+
+                    List<Vector2Int> harborOcean = CollectOceanSpotsNearSettlement(harbor, usedOceanCells);
+                    if (harborOcean.Count == 0) harborOcean = CollectOceanSpotsForPlayer(player, usedOceanCells);
+                    if (harborOcean.Count == 0) continue;
+
+                    for (int bi = 0; bi < harbor.builtShips.Count; bi++)
+                    {
+                        ShipType st = harbor.builtShips[bi];
+                        if (!remainingShips.TryGetValue(st, out int rem) || rem <= 0) continue;
+                        remainingShips[st] = rem - 1;
+
+                        Vector2Int cell = bi < harborOcean.Count ? harborOcean[bi] : harborOcean[bi % harborOcean.Count];
+                        usedOceanCells.Add(cell);
+
+                        Sprite shipSprite = MapPixelSpriteFactory.GetMilitaryShipSprite(st, pCol);
+                        if (shipSprite == null) continue;
+
+                        float scaleMult = st == ShipType.TransportShip ? 1.05f : ((st == ShipType.Warship || st == ShipType.Flagship) ? 1.48f : 1.25f);
+                        SpawnWorldShip($"Ship_P{player.playerId}_{st}_{shipIdx++}", shipSprite, Color.white, cell, bi / harborOcean.Count, scaleMult);
+                    }
                 }
-                if (shipList.Count == 0) continue;
+
+                List<ShipType> fallbackShipList = new List<ShipType>();
+                foreach (var kvp in remainingShips)
+                {
+                    for (int c = 0; c < kvp.Value; c++) fallbackShipList.Add(kvp.Key);
+                }
+                if (fallbackShipList.Count == 0) continue;
 
                 List<Vector2Int> oceanSpots = CollectOceanSpotsForPlayer(player, usedOceanCells);
                 if (oceanSpots.Count == 0) continue;
 
-                for (int s = 0; s < shipList.Count; s++)
+                for (int s = 0; s < fallbackShipList.Count; s++)
                 {
-                    ShipType st = shipList[s];
+                    ShipType st = fallbackShipList[s];
                     Vector2Int cell = s < oceanSpots.Count ? oceanSpots[s] : oceanSpots[s % oceanSpots.Count];
                     usedOceanCells.Add(cell);
 
@@ -1392,7 +1551,7 @@ namespace ConquerorOfDimension.Visuals
                     if (shipSprite == null) continue;
 
                     float scaleMult = st == ShipType.TransportShip ? 1.05f : ((st == ShipType.Warship || st == ShipType.Flagship) ? 1.48f : 1.25f);
-                    SpawnWorldShip($"Ship_P{player.playerId}_{st}_{s}", shipSprite, Color.white, cell, s / oceanSpots.Count, scaleMult);
+                    SpawnWorldShip($"Ship_P{player.playerId}_{st}_{shipIdx++}", shipSprite, Color.white, cell, s / oceanSpots.Count, scaleMult);
                 }
             }
         }

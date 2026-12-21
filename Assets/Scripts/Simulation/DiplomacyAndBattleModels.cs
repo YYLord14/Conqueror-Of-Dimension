@@ -26,6 +26,20 @@ namespace ConquerorOfDimension.Simulation
         public int dailyAmount;
         public int durationDays;
         public string targetObjectId;
+
+        // Çoklu madde desteği (Ateşkes + İttifak + Geçiş + Ticaret)
+        public bool includeCeasefire;
+        public bool includeAlliance;
+        public bool includeMilitaryAccess;
+        public bool includeTrade;
+    }
+
+    [Serializable]
+    public class TreatyHistoryEntry
+    {
+        public int day;
+        public string summaryEn;
+        public string summaryTr;
     }
 
     [Serializable]

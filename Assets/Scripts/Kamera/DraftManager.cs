@@ -23,7 +23,9 @@ public class DraftManager : MonoBehaviour
         new Color(0.52f, 0.16f, 0.70f, 1f), // P5: Mor
         new Color(0.06f, 0.55f, 0.58f, 1f), // P6: Turkuaz
         new Color(0.48f, 0.25f, 0.14f, 1f), // P7: Kahverengi
-        new Color(0.24f, 0.24f, 0.27f, 1f)  // P8: Koyu Gri
+        new Color(0.24f, 0.24f, 0.27f, 1f), // P8: Koyu Gri
+        new Color(0.92f, 0.78f, 0.08f, 1f), // Sarı
+        new Color(0.90f, 0.34f, 0.62f, 1f)  // Pembe
     };
 
     private int currentTurnPlayerID = 0;
@@ -64,8 +66,15 @@ public class DraftManager : MonoBehaviour
     public int CurrentTurnPlayerID => currentTurnPlayerID;
     public bool IsDraftFinished => isDraftFinished;
 
+    public int GetPlayerRegionCount(int playerId)
+    {
+        return playerRegionCounts.TryGetValue(playerId, out int count) ? count : 0;
+    }
+
     public Color GetPlayerColor(int playerId)
     {
+        if (RoomSettings.Instance != null)
+            return RoomSettings.Instance.GetPlayerColor(playerId);
         return InkBorderPalette[Mathf.Abs(playerId) % InkBorderPalette.Length];
     }
 
@@ -86,7 +95,8 @@ public class DraftManager : MonoBehaviour
         {
             if (GamePhaseManager.Instance != null && GamePhaseManager.Instance.LocalPlayerId != currentTurnPlayerID)
             {
-                reason = L.T($"Wait for Player {currentTurnPlayerID + 1}'s turn!", $"Sıra Oyuncu {currentTurnPlayerID + 1}'de!");
+                string turnName = GamePhaseManager.Instance.GetColoredPlayerName(currentTurnPlayerID);
+                reason = L.T($"It is not your turn! Turn: {turnName}", $"Şuan sıra sende değil! Sıra: {turnName}");
                 return false;
             }
 
@@ -113,9 +123,12 @@ public class DraftManager : MonoBehaviour
 
         if (region.isSelected)
         {
+            string ownerName = GamePhaseManager.Instance != null
+                ? GamePhaseManager.Instance.GetColoredPlayerName(region.ownerPlayerID)
+                : $"P{region.ownerPlayerID + 1}";
             reason = L.T(
-                $"{region.regionName} is already owned by P{region.ownerPlayerID + 1}.",
-                $"{region.regionName} zaten P{region.ownerPlayerID + 1} tarafından seçilmiş.");
+                $"{region.regionName} is already owned by {ownerName}.",
+                $"{region.regionName} zaten {ownerName} tarafından seçilmiş.");
             return false;
         }
 
@@ -134,8 +147,8 @@ public class DraftManager : MonoBehaviour
                 && !grid.IsRegionAdjacentToPlayer(region.regionIndex, currentTurnPlayerID))
             {
                 reason = L.T(
-                    "You must pick a region connected to your territory!",
-                    "İlk bölgenizle bağlantılı (bitişik) bir bölge seçmelisiniz!");
+                    "You must pick a region bordering your own territory!",
+                    "Kendi bölgene sınır bir yer seçmelisin!");
                 return false;
             }
         }
@@ -144,9 +157,12 @@ public class DraftManager : MonoBehaviour
         region.SetOwner(currentTurnPlayerID, borderColor, false);
 
         playerRegionCounts[currentTurnPlayerID]++;
+        string actorName = GamePhaseManager.Instance != null
+            ? GamePhaseManager.Instance.GetColoredPlayerName(currentTurnPlayerID)
+            : $"P{currentTurnPlayerID + 1}";
         reason = L.T(
-            $"P{currentTurnPlayerID + 1} claimed {region.regionName} ({playerRegionCounts[currentTurnPlayerID]}/{maxRegionsPerPlayer}).",
-            $"P{currentTurnPlayerID + 1}, {region.regionName} bölgesini aldı ({playerRegionCounts[currentTurnPlayerID]}/{maxRegionsPerPlayer}).");
+            $"{actorName} claimed {region.regionName} ({playerRegionCounts[currentTurnPlayerID]}/{maxRegionsPerPlayer}).",
+            $"{actorName}, {region.regionName} bölgesini aldı ({playerRegionCounts[currentTurnPlayerID]}/{maxRegionsPerPlayer}).");
 
         AdvanceTurn();
         GamePhaseManager.Instance?.NotifyWorldStateChanged();

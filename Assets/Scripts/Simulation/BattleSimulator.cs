@@ -173,6 +173,16 @@ namespace ConquerorOfDimension.Simulation
                 }
 
                 if (state.defenderArmy == null || defenderSnapshot.Count == 0) continue;
+
+                // Kuşatma makineleri (Mancınık vb.) surlara tam vurur, ancak askerlere karşı ağır yüklenir (2 adımda 1 atış ve %35 etki)
+                if (def.unitClass == UnitClass.Machine)
+                {
+                    if (state.stepCount % 2 == 0) continue;
+                    float machineDmg = count * def.baseDamage * 0.35f;
+                    totalAttackerDamageToTroops += ApplyRawDamageToFormation(def, machineDmg, state.defenderArmy.formation);
+                    continue;
+                }
+
                 float rawDamage = count * def.baseDamage;
                 totalAttackerDamageToTroops += ApplyRawDamageToFormation(def, rawDamage, state.defenderArmy.formation);
             }
@@ -191,6 +201,14 @@ namespace ConquerorOfDimension.Simulation
 
                 if (def.targetsOnlyWalls)
                 {
+                    continue;
+                }
+
+                if (def.unitClass == UnitClass.Machine)
+                {
+                    if (state.stepCount % 2 == 0) continue;
+                    float machineDmg = count * def.baseDamage * 0.35f;
+                    totalDefenderDamageToTroops += ApplyRawDamageToFormation(def, machineDmg, state.attackerArmy.formation);
                     continue;
                 }
 

@@ -306,8 +306,24 @@ namespace ConquerorOfDimension.Networking
                     {
                         pName = pdo.Value;
                     }
+                    int colIdx = i % RoomSettings.PlayerColorPalette.Length;
+                    if (p.Data != null && p.Data.TryGetValue("color", out PlayerDataObject cdo) && int.TryParse(cdo.Value, out int parsedC))
+                        colIdx = Mathf.Abs(parsedC) % RoomSettings.PlayerColorPalette.Length;
+
+                    string colName = RoomSettings.GetColorDisplayName(colIdx);
+                    string teamTag = "";
+                    if (RoomSettings.Instance != null && RoomSettings.Instance.IsTeamMode())
+                    {
+                        int tIdx = RoomSettings.Instance.GetDefaultTeamIdForPlayer(i);
+                        if (p.Data != null && p.Data.TryGetValue("team", out PlayerDataObject tdo) && int.TryParse(tdo.Value, out int parsedT))
+                            tIdx = Mathf.Clamp(parsedT, 0, Mathf.Max(0, RoomSettings.Instance.GetMaxTeamCount() - 1));
+                        char letter = (char)('A' + tIdx);
+                        teamTag = $" [{L.T("Team", "Takım")} {letter}]";
+                    }
+
                     bool isLobbyHost = p.Id == CurrentLobby.HostId;
-                    list.Add(isLobbyHost ? $"{pName} ({L.T("Host", "Kurucu")})" : pName);
+                    string hostTag = isLobbyHost ? $" ({L.T("Host", "Kurucu")})" : "";
+                    list.Add($"{pName}{hostTag} — {colName}{teamTag}");
                 }
             }
             else if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
@@ -345,11 +361,109 @@ namespace ConquerorOfDimension.Networking
             try
             {
                 CurrentLobby = await LobbyService.Instance.GetLobbyAsync(CurrentLobby.Id);
+                if (!IsHost && RoomSettings.Instance != null && CurrentLobby.Data != null)
+                {
+                    ApplyLobbyDataToSettings(CurrentLobby.Data, RoomSettings.Instance);
+                }
+                SyncLobbyPlayersToRoomSettings();
                 OnLobbyUpdated?.Invoke();
             }
             catch
             {
                 // Lobi kapanmış olabilir
+            }
+        }
+
+        public void SyncLobbyPlayersToRoomSettings()
+        {
+            if (CurrentLobby == null || CurrentLobby.Players == null || RoomSettings.Instance == null) return;
+            for (int i = 0; i < CurrentLobby.Players.Count && i < 8; i++)
+            {
+                Player p = CurrentLobby.Players[i];
+                if (p.Data == null) continue;
+                if (p.Data.TryGetValue("name", out PlayerDataObject ndo) && !string.IsNullOrWhiteSpace(ndo.Value))
+                    RoomSettings.Instance.playerNames[i] = ndo.Value.Trim();
+                if (p.Data.TryGetValue("color", out PlayerDataObject cdo) && int.TryParse(cdo.Value, out int colIdx))
+                    RoomSettings.Instance.playerColorIndices[i] = Mathf.Abs(colIdx) % RoomSettings.PlayerColorPalette.Length;
+                if (p.Data.TryGetValue("team", out PlayerDataObject tdo) && int.TryParse(tdo.Value, out int teamIdx))
+                    RoomSettings.Instance.playerTeamIds[i] = Mathf.Max(0, teamIdx);
+            }
+        }
+
+        public int GetLocalLobbyPlayerIndex()
+        {
+            if (CurrentLobby == null || CurrentLobby.Players == null || !AuthenticationService.Instance.IsSignedIn) return 0;
+            string myId = AuthenticationService.Instance.PlayerId;
+            for (int i = 0; i < CurrentLobby.Players.Count; i++)
+            {
+                if (CurrentLobby.Players[i].Id == myId) return i;
+            }
+            return 0;
+        }
+
+        public async Task<bool> UpdateLocalPlayerLobbyChoicesAsync(int colorIndex, int teamIndex)
+        {
+            int idx = GetLocalLobbyPlayerIndex();
+            if (RoomSettings.Instance != null && idx >= 0 && idx < 8)
+            {
+                RoomSettings.Instance.playerColorIndices[idx] = Mathf.Abs(colorIndex) % RoomSettings.PlayerColorPalette.Length;
+                RoomSettings.Instance.playerTeamIds[idx] = Mathf.Max(0, teamIndex);
+            }
+            OnLobbyUpdated?.Invoke();
+
+            if (CurrentLobby == null || !AuthenticationService.Instance.IsSignedIn)
+                return true;
+
+            try
+            {
+                UpdatePlayerOptions opts = new UpdatePlayerOptions
+                {
+                    Data = new Dictionary<string, PlayerDataObject>
+                    {
+                        { "color", new PlayerDataObject(PlayerDataObject.VisibilityOptions.Member, (Mathf.Abs(colorIndex) % RoomSettings.PlayerColorPalette.Length).ToString()) },
+                        { "team", new PlayerDataObject(PlayerDataObject.VisibilityOptions.Member, Mathf.Max(0, teamIndex).ToString()) }
+                    }
+                };
+                CurrentLobby = await LobbyService.Instance.UpdatePlayerAsync(CurrentLobby.Id, AuthenticationService.Instance.PlayerId, opts);
+                SyncLobbyPlayersToRoomSettings();
+                OnLobbyUpdated?.Invoke();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[OnlineSession] Failed to update player color/team: {ex.Message}");
+                return false;
+            }
+        }
+
+        public async Task<bool> HostUpdateLobbyMapAsync(MapPreset preset)
+        {
+            if (RoomSettings.Instance != null)
+            {
+                RoomSettings.Instance.selectedMapPreset = preset;
+            }
+            OnLobbyUpdated?.Invoke();
+
+            if (CurrentLobby == null || !IsHost || !AuthenticationService.Instance.IsSignedIn)
+                return true;
+
+            try
+            {
+                UpdateLobbyOptions opts = new UpdateLobbyOptions
+                {
+                    Data = new Dictionary<string, DataObject>
+                    {
+                        { "mapPreset", new DataObject(DataObject.VisibilityOptions.Member, ((int)preset).ToString()) }
+                    }
+                };
+                CurrentLobby = await LobbyService.Instance.UpdateLobbyAsync(CurrentLobby.Id, opts);
+                OnLobbyUpdated?.Invoke();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[OnlineSession] Failed to update mapPreset in lobby: {ex.Message}");
+                return false;
             }
         }
 
@@ -360,7 +474,9 @@ namespace ConquerorOfDimension.Networking
             {
                 Data = new Dictionary<string, PlayerDataObject>
                 {
-                    { "name", new PlayerDataObject(PlayerDataObject.VisibilityOptions.Member, cleanName) }
+                    { "name", new PlayerDataObject(PlayerDataObject.VisibilityOptions.Member, cleanName) },
+                    { "color", new PlayerDataObject(PlayerDataObject.VisibilityOptions.Member, "0") },
+                    { "team", new PlayerDataObject(PlayerDataObject.VisibilityOptions.Member, "0") }
                 }
             };
         }
@@ -373,6 +489,7 @@ namespace ConquerorOfDimension.Networking
                 { "maxPlayers", new DataObject(DataObject.VisibilityOptions.Member, s.maxPlayers.ToString()) },
                 { "allianceMode", new DataObject(DataObject.VisibilityOptions.Member, ((int)s.allianceMode).ToString()) },
                 { "allowBetrayal", new DataObject(DataObject.VisibilityOptions.Member, s.allowBetrayal ? "1" : "0") },
+                { "firstDayDuration", new DataObject(DataObject.VisibilityOptions.Member, s.firstDayDurationInSeconds.ToString()) },
                 { "dayDuration", new DataObject(DataObject.VisibilityOptions.Member, s.dayDurationInSeconds.ToString()) },
                 { "draftRegions", new DataObject(DataObject.VisibilityOptions.Member, s.regionsPerPlayerInDraft.ToString()) },
                 { "mapPreset", new DataObject(DataObject.VisibilityOptions.Member, ((int)s.selectedMapPreset).ToString()) },
@@ -391,6 +508,7 @@ namespace ConquerorOfDimension.Networking
             s.maxPlayers = ReadInt(data, "maxPlayers", s.maxPlayers);
             s.allianceMode = (AllianceMode)ReadInt(data, "allianceMode", (int)s.allianceMode);
             s.allowBetrayal = ReadInt(data, "allowBetrayal", 0) == 1;
+            s.firstDayDurationInSeconds = ReadInt(data, "firstDayDuration", s.firstDayDurationInSeconds);
             s.dayDurationInSeconds = ReadInt(data, "dayDuration", s.dayDurationInSeconds);
             s.regionsPerPlayerInDraft = ReadInt(data, "draftRegions", s.regionsPerPlayerInDraft);
             s.selectedMapPreset = (MapPreset)Mathf.Clamp(ReadInt(data, "mapPreset", (int)s.selectedMapPreset), 0, 3);

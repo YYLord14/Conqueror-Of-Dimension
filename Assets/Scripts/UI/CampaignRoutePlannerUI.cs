@@ -14,6 +14,17 @@ namespace ConquerorOfDimension.UI
     /// </summary>
     public class CampaignRoutePlannerUI : MonoBehaviour
     {
+        public enum PlannerMode
+        {
+            Default = 0,
+            SupportOnly = 1,
+            AttackPlayer = 2,
+            ViewArmies = 3,
+            ViewGarrisons = 4,
+            ViewFleets = 5,
+            AttackHarbor = 6
+        }
+
         public static CampaignRoutePlannerUI Instance { get; private set; }
         public static bool IsOpen => Instance != null && Instance.modalPanel != null && Instance.modalPanel.gameObject.activeSelf;
 
@@ -43,9 +54,14 @@ namespace ConquerorOfDimension.UI
 
         private SettlementInstance sourceSettlement;
         private Region selectedTargetRegion;
+        private SettlementInstance selectedTargetSettlement;
         private ExpeditionRoutePlan currentPlan;
         private float sendRatio = 1.0f;
         private bool preferSeaRoute = false;
+        private PlannerMode currentMode = PlannerMode.Default;
+        private int attackTargetPlayerId = -1;
+        private Fleet selectedAttackFleet;
+        private readonly List<GameObject> mapMarkers = new List<GameObject>();
 
         public static CampaignRoutePlannerUI EnsureExists()
         {
@@ -166,13 +182,16 @@ namespace ConquerorOfDimension.UI
             modalPanel.gameObject.SetActive(false);
         }
 
-        public void Open(SettlementInstance source, Region initialTarget = null, float initialRatio = 1.0f)
+        public void Open(SettlementInstance source, Region initialTarget = null, float initialRatio = 1.0f, PlannerMode mode = PlannerMode.Default, int targetPlayerId = -1)
         {
             if (source == null) return;
             BuildUI();
 
             sourceSettlement = source;
+            currentMode = mode;
+            attackTargetPlayerId = targetPlayerId;
             selectedTargetRegion = initialTarget;
+            selectedTargetSettlement = FindDefaultTargetSettlement(initialTarget, source != null ? source.ownerPlayerId : -1);
             sendRatio = initialRatio;
             preferSeaRoute = false;
             currentPlan = null;
@@ -183,9 +202,54 @@ namespace ConquerorOfDimension.UI
             RecomputeRouteAndRender();
         }
 
+        public void OpenOverview(PlannerMode mode)
+        {
+            BuildUI();
+            sourceSettlement = null;
+            selectedAttackFleet = null;
+            selectedTargetRegion = null;
+            selectedTargetSettlement = null;
+            currentPlan = null;
+            currentMode = mode;
+            attackTargetPlayerId = -1;
+
+            modalPanel.gameObject.SetActive(true);
+            modalPanel.SetAsLastSibling();
+
+            RecomputeRouteAndRender();
+        }
+
+        public void OpenFleetAttack(Fleet fleet)
+        {
+            if (fleet == null) return;
+            BuildUI();
+            selectedAttackFleet = fleet;
+            sourceSettlement = GamePhaseManager.Instance != null ? GamePhaseManager.Instance.FindSettlementById(fleet.originHarborId) : null;
+            selectedTargetRegion = null;
+            selectedTargetSettlement = null;
+            currentPlan = null;
+            currentMode = PlannerMode.AttackHarbor;
+            attackTargetPlayerId = -1;
+
+            modalPanel.gameObject.SetActive(true);
+            modalPanel.SetAsLastSibling();
+
+            RecomputeRouteAndRender();
+        }
+
         public void Close()
         {
+            ClearMapMarkers();
             if (modalPanel != null) modalPanel.gameObject.SetActive(false);
+        }
+
+        private void ClearMapMarkers()
+        {
+            for (int i = 0; i < mapMarkers.Count; i++)
+            {
+                if (mapMarkers[i] != null) Destroy(mapMarkers[i]);
+            }
+            mapMarkers.Clear();
         }
 
         private void SetRatio(float r)
@@ -210,7 +274,9 @@ namespace ConquerorOfDimension.UI
                 return;
             }
 
-            if (Input.GetMouseButtonUp(0) && copyMapRect != null &&
+            if (currentMode != PlannerMode.ViewArmies && currentMode != PlannerMode.ViewGarrisons && currentMode != PlannerMode.ViewFleets &&
+                (sourceSettlement != null || currentMode == PlannerMode.AttackHarbor) &&
+                Input.GetMouseButtonUp(0) && copyMapRect != null &&
                 RectTransformUtility.RectangleContainsScreenPoint(copyMapRect, Input.mousePosition, null))
             {
                 if (RectTransformUtility.ScreenPointToLocalPointInRectangle(copyMapRect, Input.mousePosition, null, out Vector2 localPt))
@@ -223,9 +289,84 @@ namespace ConquerorOfDimension.UI
 
                     WorldGridMap grid = NotebookMapBuilder.Instance?.GridMap;
                     Region clicked = grid != null ? grid.GetRegionAt(gx, gy) : null;
-                    if (clicked != null && clicked.regionId != sourceSettlement.regionId)
+                    if (clicked != null)
                     {
+                        SettlementInstance hitSet = FindSettlementAtCell(clicked, gx, gy);
+
+                        if (currentMode == PlannerMode.AttackHarbor && selectedAttackFleet != null)
+                        {
+                            SettlementInstance targetHarbor = (hitSet != null && hitSet.definition != null && hitSet.definition.settlementType == SettlementType.Harbor && hitSet.ownerPlayerId != selectedAttackFleet.ownerPlayerId)
+                                ? hitSet
+                                : null;
+                            if (targetHarbor == null)
+                            {
+                                for (int i = 0; i < clicked.Settlements.Count; i++)
+                                {
+                                    SettlementInstance s = clicked.Settlements[i];
+                                    if (s != null && s.definition != null && s.definition.settlementType == SettlementType.Harbor && s.ownerPlayerId != selectedAttackFleet.ownerPlayerId)
+                                    {
+                                        targetHarbor = s;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (targetHarbor == null)
+                            {
+                                routeInfoText.text = L.T("Click a region/harbor with an enemy Harbor!", "Saldırmak için düşman Limanı bulunan bir yere tıklayın!");
+                                return;
+                            }
+                            selectedTargetRegion = clicked;
+                            selectedTargetSettlement = targetHarbor;
+                            RecomputeRouteAndRender();
+                            return;
+                        }
+
+                        bool sameRegion = sourceSettlement != null && clicked.regionId == sourceSettlement.regionId;
+                        if (sameRegion && (hitSet == null || hitSet.ownerPlayerId == sourceSettlement.ownerPlayerId))
+                        {
+                            return;
+                        }
+                        if (currentMode == PlannerMode.SupportOnly)
+                        {
+                            GamePhaseManager gpm = GamePhaseManager.Instance;
+                            PlayerState sender = gpm != null ? gpm.GetPlayer(sourceSettlement.ownerPlayerId) : null;
+                            int ownerId = hitSet != null ? hitSet.ownerPlayerId : clicked.ownerPlayerID;
+                            PlayerState owner = gpm != null && ownerId >= 0 ? gpm.GetPlayer(ownerId) : null;
+                            if (owner == null || sender == null || (owner != sender && !sender.IsAlliedWith(owner)))
+                            {
+                                routeInfoText.text = $"<color=#C62828><b>{L.T("SUPPORT ONLY:", "SADECE DESTEK:")}</b></color> " +
+                                    L.T("Pick one of your own or allied regions!", "Yalnızca kendi veya müttefik bölgenizi seçebilirsiniz!");
+                                return;
+                            }
+                        }
+                        else if (currentMode == PlannerMode.AttackPlayer && attackTargetPlayerId >= 0)
+                        {
+                            if (hitSet != null && hitSet.ownerPlayerId != attackTargetPlayerId)
+                            {
+                                hitSet = null;
+                            }
+                            if (hitSet == null)
+                            {
+                                // Bölgede hedef oyuncuya ait yerleşke var mı?
+                                for (int i = 0; i < clicked.Settlements.Count; i++)
+                                {
+                                    if (clicked.Settlements[i] != null && clicked.Settlements[i].ownerPlayerId == attackTargetPlayerId)
+                                    {
+                                        hitSet = clicked.Settlements[i];
+                                        break;
+                                    }
+                                }
+                            }
+                            if (hitSet == null && clicked.ownerPlayerID != attackTargetPlayerId)
+                            {
+                                string targetName = GamePhaseManager.Instance != null ? GamePhaseManager.Instance.GetColoredPlayerName(attackTargetPlayerId) : $"P{attackTargetPlayerId + 1}";
+                                routeInfoText.text = L.T($"Select a settlement owned by {targetName}!", $"Lütfen {targetName} oyuncusuna ait bir yerleşke seçin!");
+                                return;
+                            }
+                        }
+
                         selectedTargetRegion = clicked;
+                        selectedTargetSettlement = hitSet ?? FindDefaultTargetSettlement(clicked, sourceSettlement.ownerPlayerId);
                         RecomputeRouteAndRender();
                     }
                 }
@@ -236,24 +377,73 @@ namespace ConquerorOfDimension.UI
         {
             GamePhaseManager gpm = GamePhaseManager.Instance;
             WorldGridMap grid = NotebookMapBuilder.Instance?.GridMap;
-            PlayerState sender = sourceSettlement != null && gpm != null ? gpm.GetPlayer(sourceSettlement.ownerPlayerId) : null;
-            if (gpm == null || grid == null || sender == null) return;
+            if (gpm == null || grid == null) return;
+
+            ClearMapMarkers();
+
+            if (currentMode == PlannerMode.ViewArmies || currentMode == PlannerMode.ViewGarrisons || currentMode == PlannerMode.ViewFleets)
+            {
+                PlayerState local = gpm.GetLocalPlayer();
+                headerText.text = currentMode == PlannerMode.ViewArmies
+                    ? L.T("ARMY POSITIONS ON MAP", "HARİTADA ORDU KONUMLARI")
+                    : (currentMode == PlannerMode.ViewFleets
+                        ? L.T("NAVAL FLEET POSITIONS ON MAP", "HARİTADA DONANMA KONUMLARI")
+                        : L.T("GARRISON MILITIA ON MAP", "HARİTADA GARNİZON MİLİSLERİ"));
+
+                RenderSnapshotMap(grid, gpm);
+                RenderOverviewMarkers(grid, gpm, local);
+                UpdateOverviewBottomControls(gpm, local);
+                return;
+            }
+
+            if (currentMode == PlannerMode.AttackHarbor && selectedAttackFleet != null)
+            {
+                headerText.text = L.T(
+                    $"NAVAL ATTACK — {selectedAttackFleet.captainName} ({selectedAttackFleet.GetTotalShipCount()} Warships)",
+                    $"DONANMA SALDIRISI — {selectedAttackFleet.captainName} ({selectedAttackFleet.GetTotalShipCount()} Savaş Gemisi)");
+                RenderSnapshotMap(grid, gpm);
+                UpdateHarborAttackBottomControls(gpm);
+                return;
+            }
+
+            PlayerState sender = sourceSettlement != null ? gpm.GetPlayer(sourceSettlement.ownerPlayerId) : null;
+            if (sender == null) return;
 
             string sName = L.Name(sourceSettlement.definition.settlementType.ToString(), sourceSettlement.definition.displayName);
-            int totalGar = sourceSettlement.garrison != null ? sourceSettlement.garrison.GetTotalSoldierCount() : 0;
+            Army regionArmy = sender.GetStationedArmyInRegion(sourceSettlement.regionId);
+            int totalGar = (regionArmy != null && regionArmy.HasAliveUnits())
+                ? regionArmy.GetTotalSoldierCount()
+                : (sourceSettlement.garrison != null ? sourceSettlement.garrison.GetTotalSoldierCount() : 0);
             int sendCount = sendRatio >= 0.99f ? totalGar : Mathf.Min(totalGar, Mathf.CeilToInt(totalGar * sendRatio));
 
-            headerText.text = L.T(
-                $"CAMPAIGN ROUTE PLANNER (PRIVATE)  —  From: {sName} ({sendCount}/{totalGar} troops)",
-                $"SEFER ROTA PLANLAYICI (GİZLİ KOPYA HARİTA)  —  Çıkış: {sName} ({sendCount}/{totalGar} asker)");
+            string modeTag = currentMode == PlannerMode.SupportOnly
+                ? L.T("SUPPORT ROUTE", "DESTEK ROTASI")
+                : (currentMode == PlannerMode.AttackPlayer
+                    ? L.T("ATTACK SETTLEMENT", "YERLEŞKE SALDIRISI")
+                    : L.T("CAMPAIGN ROUTE PLANNER", "SEFER ROTA PLANLAYICI"));
+
+            headerText.text = $"{modeTag}  —  {sName} ({sendCount}/{totalGar} {L.T("troops", "asker")})";
 
             if (selectedTargetRegion != null)
             {
                 Region srcRegion = gpm.GetRegionById(sourceSettlement.regionId);
-                currentPlan = grid.FindExpeditionRoute(sourceSettlement, selectedTargetRegion, sender, gpm.GetPlayer, preferSeaRoute);
-                if (currentPlan != null && currentPlan.isValid)
+                if (selectedTargetRegion.regionId == sourceSettlement.regionId && selectedTargetSettlement != null && selectedTargetSettlement.ownerPlayerId != sourceSettlement.ownerPlayerId)
                 {
-                    currentPlan.travelDays = gpm.CalculateTravelDays(srcRegion, selectedTargetRegion);
+                    currentPlan = new ExpeditionRoutePlan
+                    {
+                        isValid = true,
+                        requiresSea = false,
+                        travelDays = 1,
+                        statusMessage = L.T("Same-region siege.", "Aynı bölge içi yerleşke kuşatması.")
+                    };
+                }
+                else
+                {
+                    currentPlan = grid.FindExpeditionRoute(sourceSettlement, selectedTargetRegion, sender, gpm.GetPlayer, preferSeaRoute);
+                    if (currentPlan != null && currentPlan.isValid)
+                    {
+                        currentPlan.travelDays = gpm.CalculateTravelDays(srcRegion, selectedTargetRegion);
+                    }
                 }
             }
             else
@@ -265,8 +455,194 @@ namespace ConquerorOfDimension.UI
             UpdateBottomControls(gpm, sender, sendCount);
         }
 
+        private void UpdateOverviewBottomControls(GamePhaseManager gpm, PlayerState local)
+        {
+            ratio25Btn.gameObject.SetActive(false);
+            ratio50Btn.gameObject.SetActive(false);
+            ratio100Btn.gameObject.SetActive(false);
+            modeLandBridgeBtn.gameObject.SetActive(false);
+            modeSeaBtn.gameObject.SetActive(false);
+            requestPermBtn.gameObject.SetActive(false);
+            confirmBtn.interactable = true;
+            confirmLabel.text = L.T("Close", "Kapat");
+            confirmBtn.onClick.RemoveAllListeners();
+            confirmBtn.onClick.AddListener(Close);
+
+            if (currentMode == PlannerMode.ViewArmies)
+            {
+                int armyCount = local != null ? local.armies.Count : 0;
+                routeInfoText.text = L.T(
+                    $"Showing {armyCount} active/marching army(s) with sword markers on the map.",
+                    $"Haritada {armyCount} adet aktif/seferdeki ordunuz kılıç işareti ile gösteriliyor.");
+            }
+            else if (currentMode == PlannerMode.ViewFleets)
+            {
+                int fleetCount = local != null ? local.fleets.Count : 0;
+                routeInfoText.text = L.T(
+                    $"Showing {fleetCount} active/sailing naval fleet(s) with ship markers on the map.",
+                    $"Haritada {fleetCount} adet aktif/seferdeki donanmanız gemi işareti ile gösteriliyor.");
+            }
+            else
+            {
+                routeInfoText.text = L.T(
+                    "Showing current Garrison Militia counts in bubbles above your settlements.",
+                    "Yerleşkelerinizin üzerindeki baloncuklarda mevcut Garnizon Milis sayıları gösteriliyor.");
+            }
+        }
+
+        private void UpdateHarborAttackBottomControls(GamePhaseManager gpm)
+        {
+            ratio25Btn.gameObject.SetActive(false);
+            ratio50Btn.gameObject.SetActive(false);
+            ratio100Btn.gameObject.SetActive(false);
+            modeLandBridgeBtn.gameObject.SetActive(false);
+            modeSeaBtn.gameObject.SetActive(false);
+            requestPermBtn.gameObject.SetActive(false);
+            confirmBtn.onClick.RemoveAllListeners();
+            confirmBtn.onClick.AddListener(OnConfirmClicked);
+
+            if (selectedTargetSettlement == null || selectedTargetRegion == null)
+            {
+                routeInfoText.text = L.T("Click an enemy Harbor on the map to launch your naval fleet!",
+                    "Donanmayı göndermek için haritadan düşman bir Liman'a tıklayın!");
+                confirmBtn.interactable = false;
+                confirmLabel.text = L.T("Pick Harbor", "Liman Seçin");
+                return;
+            }
+
+            PlayerState sender = gpm.GetPlayer(selectedAttackFleet.ownerPlayerId);
+            PlayerState targetOwner = gpm.GetPlayer(selectedTargetSettlement.ownerPlayerId);
+            bool needsWar = sender != null && targetOwner != null && !sender.IsAlliedWith(targetOwner) && !sender.IsAtWarWith(targetOwner);
+            string targetName = gpm.GetColoredPlayerName(selectedTargetSettlement.ownerPlayerId);
+
+            if (needsWar)
+            {
+                routeInfoText.text = L.T($"Target Harbor in <b>{selectedTargetRegion.regionName}</b> ({targetName}) — Declare War first!",
+                    $"Hedef Liman: <b>{selectedTargetRegion.regionName}</b> ({targetName}) — Önce Savaş Açmalısınız!");
+                confirmBtn.interactable = true;
+                confirmLabel.text = L.T("Declare War!", "Savaş Aç!");
+            }
+            else
+            {
+                routeInfoText.text = L.T($"Target Harbor in <b>{selectedTargetRegion.regionName}</b> ({targetName}) — Ready to sail!",
+                    $"Hedef Liman: <b>{selectedTargetRegion.regionName}</b> ({targetName}) — Donanma saldırmaya hazır!");
+                confirmBtn.interactable = true;
+                confirmLabel.text = L.T("Launch Fleet", "Donanmayı Gönder");
+            }
+        }
+
+        private void RenderOverviewMarkers(WorldGridMap grid, GamePhaseManager gpm, PlayerState local)
+        {
+            if (local == null || copyMapRect == null) return;
+
+            if (currentMode == PlannerMode.ViewArmies)
+            {
+                for (int i = 0; i < local.armies.Count; i++)
+                {
+                    Army a = local.armies[i];
+                    if (a == null || !a.HasAliveUnits()) continue;
+
+                    Vector2Int cellPos;
+                    string labelStr;
+                    if (a.isMarching)
+                    {
+                        Region orgReg = gpm.GetRegionById(a.originRegionId);
+                        Region dstReg = gpm.GetRegionById(a.targetRegionId);
+                        Vector2Int c0 = orgReg != null ? grid.GetRegionAnchorCell(orgReg) : new Vector2Int(NotebookMapBuilder.GridWidth / 2, NotebookMapBuilder.GridHeight / 2);
+                        Vector2Int c1 = dstReg != null ? grid.GetRegionAnchorCell(dstReg) : c0;
+                        float t = Mathf.Clamp(1f - (float)a.remainingTravelDays / Mathf.Max(1, a.totalTravelDays), 0.15f, 0.90f);
+                        cellPos = new Vector2Int(Mathf.RoundToInt(Mathf.Lerp(c0.x, c1.x, t)), Mathf.RoundToInt(Mathf.Lerp(c0.y, c1.y, t)));
+                        int remD = GamePhaseManager.GetDisplayTravelDays(a.remainingTravelDays);
+                        labelStr = $"{L.T("Army", "Ordu")} {a.GetTotalSoldierCount()} ({remD}g)";
+                    }
+                    else
+                    {
+                        Region curReg = gpm.GetRegionById(a.currentRegionId);
+                        cellPos = curReg != null ? grid.GetRegionAnchorCell(curReg) : new Vector2Int(NotebookMapBuilder.GridWidth / 2, NotebookMapBuilder.GridHeight / 2);
+                        labelStr = $"{L.T("Army", "Ordu")} {a.GetTotalSoldierCount()}";
+                    }
+
+                    SpawnMapMarker(cellPos.x, cellPos.y, labelStr, new Color(0.75f, 0.16f, 0.16f, 0.95f), Color.white, 118f, 30f);
+                }
+            }
+            else if (currentMode == PlannerMode.ViewFleets)
+            {
+                for (int i = 0; i < local.fleets.Count; i++)
+                {
+                    Fleet f = local.fleets[i];
+                    if (f == null || !f.HasAliveShips()) continue;
+
+                    Vector2Int cellPos;
+                    string labelStr;
+                    if (f.isSailing)
+                    {
+                        Region orgReg = gpm.GetRegionById(f.originHarborId != null ? gpm.FindSettlementById(f.originHarborId)?.regionId : f.currentRegionId);
+                        Region dstReg = gpm.GetRegionById(f.targetRegionId);
+                        Vector2Int c0 = orgReg != null ? grid.GetRegionAnchorCell(orgReg) : new Vector2Int(NotebookMapBuilder.GridWidth / 2, NotebookMapBuilder.GridHeight / 2);
+                        Vector2Int c1 = dstReg != null ? grid.GetRegionAnchorCell(dstReg) : c0;
+                        float t = Mathf.Clamp(1f - (float)f.remainingTravelDays / Mathf.Max(1, f.totalTravelDays), 0.15f, 0.90f);
+                        cellPos = new Vector2Int(Mathf.RoundToInt(Mathf.Lerp(c0.x, c1.x, t)), Mathf.RoundToInt(Mathf.Lerp(c0.y, c1.y, t)));
+                        int remD = GamePhaseManager.GetDisplayTravelDays(f.remainingTravelDays);
+                        labelStr = $"{L.T("Ship", "Gemi")} {f.GetTotalShipCount()} ({remD}g)";
+                    }
+                    else
+                    {
+                        SettlementInstance h = gpm.FindSettlementById(f.originHarborId);
+                        if (h != null)
+                        {
+                            cellPos = new Vector2Int(h.originX + h.width / 2, h.originY + h.height / 2);
+                        }
+                        else
+                        {
+                            Region curReg = gpm.GetRegionById(f.currentRegionId);
+                            cellPos = curReg != null ? grid.GetRegionAnchorCell(curReg) : new Vector2Int(NotebookMapBuilder.GridWidth / 2, NotebookMapBuilder.GridHeight / 2);
+                        }
+                        labelStr = $"{L.T("Ship", "Gemi")} {f.GetTotalShipCount()}";
+                    }
+
+                    SpawnMapMarker(cellPos.x, cellPos.y, labelStr, new Color(0.12f, 0.36f, 0.66f, 0.95f), Color.white, 118f, 30f);
+                }
+            }
+            else if (currentMode == PlannerMode.ViewGarrisons)
+            {
+                for (int i = 0; i < local.settlements.Count; i++)
+                {
+                    SettlementInstance st = local.settlements[i];
+                    if (st == null) continue;
+                    int milCount = st.garrison != null ? st.garrison.GetTotalSoldierCount() : 0;
+                    int cx = st.originX + st.width / 2;
+                    int cy = st.originY + st.height;
+                    string sTag = L.Name(st.definition.settlementType.ToString(), st.definition.displayName);
+                    SpawnMapMarker(cx, cy, $"{sTag}: {milCount}", NotebookUITheme.PaperWhite, NotebookUITheme.InkBlack, 115f, 26f);
+                }
+            }
+        }
+
+        private void SpawnMapMarker(int gx, int gy, string text, Color bgCol, Color txtCol, float w, float h)
+        {
+            float nx = (gx + 0.5f) / NotebookMapBuilder.GridWidth;
+            float ny = (gy + 0.5f) / NotebookMapBuilder.GridHeight;
+
+            RectTransform badge = NotebookUITheme.CreatePanel("MapMarker", copyMapRect, bgCol, true);
+            badge.anchorMin = new Vector2(nx, ny);
+            badge.anchorMax = new Vector2(nx, ny);
+            badge.pivot = new Vector2(0.5f, 0.5f);
+            badge.sizeDelta = new Vector2(w, h);
+            badge.anchoredPosition = Vector2.zero;
+
+            TextMeshProUGUI tmp = NotebookUITheme.CreateText("MarkerTxt", badge, text, 12.5f, TextAlignmentOptions.Center, txtCol, FontStyles.Bold);
+            NotebookUITheme.StretchFull(tmp.rectTransform, 2f);
+            mapMarkers.Add(badge.gameObject);
+        }
+
         private void UpdateBottomControls(GamePhaseManager gpm, PlayerState sender, int sendCount)
         {
+            ratio25Btn.gameObject.SetActive(true);
+            ratio50Btn.gameObject.SetActive(true);
+            ratio100Btn.gameObject.SetActive(true);
+            confirmBtn.onClick.RemoveAllListeners();
+            confirmBtn.onClick.AddListener(OnConfirmClicked);
+
             HighlightButton(ratio25Btn, Mathf.Abs(sendRatio - 0.25f) < 0.05f);
             HighlightButton(ratio50Btn, Mathf.Abs(sendRatio - 0.50f) < 0.05f);
             HighlightButton(ratio100Btn, sendRatio >= 0.95f);
@@ -343,7 +719,7 @@ namespace ConquerorOfDimension.UI
             {
                 warningLine = enoughShips
                     ? $"<color=#1E6EC8><b>{L.T("BLUE (SHIP REQUIRED):", "MAVİ UYARI (GEMİ GEREKİYOR):")}</b></color> {L.T("Ships ready", "Gemiler hazır")}{shipNote}."
-                    : $"<color=#C62828><b>{L.T("BLUE/RED WARNING (NO SHIPS):", "MAVİ UYARI (GEMİ YETERSİZ):")}</b></color> {L.T("Cannot cross sea without enough Transport Ships", "Yeterli taşıma gemisi olmadan denizden gidemezsiniz")}{shipNote}!";
+                    : $"<color=#C62828><b>{L.T("INSUFFICIENT SHIPS:", "GEMİ YETERSİZ:")}</b></color> {L.T("Insufficient ships, cannot send army!", "Gemi yetersiz, ordu gönderemiyoruz!")}{shipNote}";
             }
             else if (crossesForeign)
             {
@@ -354,9 +730,19 @@ namespace ConquerorOfDimension.UI
                 warningLine = $"<color=#1B7A34><b>{L.T("GREEN (CLEAR):", "YEŞİL (SORUN YOK):")}</b></color> {L.T("Route is open through friendly land/bridge.", "Yol açık, kendi toprağınızdan/köprünüzden sorunsuz geçilebilir.")}";
             }
 
+            int dispDays = GamePhaseManager.GetDisplayTravelDays(currentPlan.travelDays);
+            PlayerState targetOwner = selectedTargetRegion.ownerPlayerID != -1 ? gpm.GetPlayer(selectedTargetRegion.ownerPlayerID) : null;
+            bool needsWarDeclaration = targetOwner != null && targetOwner != sender &&
+                                       !sender.IsAlliedWith(targetOwner) && !sender.IsAtWarWith(targetOwner);
+
+            if (needsWarDeclaration)
+            {
+                warningLine = $"<color=#C62828><b>{L.T("NEUTRAL:", "TARAFSIZ:")}</b></color> {L.T("Declare War first to attack this region.", "Bu bölgeye saldırmak için önce Savaş Açmalısınız.")}  |  {warningLine}";
+            }
+
             routeInfoText.text =
                 $"{legend}\n" +
-                $"<b>{selectedTargetRegion.regionName}</b> ({currentPlan.travelDays} {L.T("days", "gün")})  —  {warningLine}";
+                $"<b>{selectedTargetRegion.regionName}</b> ({dispDays} {L.T("days", "gün")})  —  {warningLine}";
 
             bool canReqPerm = (currentPlan.blockedByEnemyBridge && !currentPlan.requiresSea) ||
                               (currentPlan.blockedByWallOrGate && currentPlan.blockingIsGate && !currentPlan.requiresSea);
@@ -369,12 +755,19 @@ namespace ConquerorOfDimension.UI
             }
 
             bool readyToSend = sendCount > 0 && enoughShips && !(currentPlan.blockedByEnemyBridge && !currentPlan.requiresSea);
-            confirmBtn.interactable = readyToSend;
-
-            if (currentPlan.blockedByWallOrGate && !currentPlan.requiresSea)
-                confirmLabel.text = L.T("Confirm (Wall Siege!)", "Onayla (Duvar Kuşatması!)");
+            if (needsWarDeclaration)
+            {
+                confirmBtn.interactable = true;
+                confirmLabel.text = L.T("Declare War!", "Savaş Aç!");
+            }
             else
-                confirmLabel.text = L.T("Confirm & Send Army", "Rotayı Onayla & Gönder");
+            {
+                confirmBtn.interactable = readyToSend;
+                if (currentPlan.blockedByWallOrGate && !currentPlan.requiresSea)
+                    confirmLabel.text = L.T("Confirm (Wall Siege!)", "Onayla (Duvar Kuşatması!)");
+                else
+                    confirmLabel.text = L.T("Confirm & Send Army", "Rotayı Onayla & Gönder");
+            }
         }
 
         private void OnRequestPassageClicked()
@@ -408,11 +801,51 @@ namespace ConquerorOfDimension.UI
 
         private void OnConfirmClicked()
         {
+            if (currentMode == PlannerMode.AttackHarbor && selectedAttackFleet != null && selectedTargetSettlement != null)
+            {
+                GamePhaseManager g = GamePhaseManager.Instance;
+                PlayerState s = g != null ? g.GetPlayer(selectedAttackFleet.ownerPlayerId) : null;
+                PlayerState tOwner = g != null ? g.GetPlayer(selectedTargetSettlement.ownerPlayerId) : null;
+                if (g != null && s != null && tOwner != null && tOwner != s && !s.IsAlliedWith(tOwner) && !s.IsAtWarWith(tOwner))
+                {
+                    if (g.TryDeclareWar(tOwner.playerId, out string wErr))
+                        RecomputeRouteAndRender();
+                    else
+                        routeInfoText.text = wErr;
+                    return;
+                }
+                string fErr = string.Empty;
+                if (g != null && g.TryDispatchFleetAttack(selectedAttackFleet, selectedTargetSettlement, out fErr))
+                {
+                    Close();
+                    g.NotifyWorldStateChanged();
+                }
+                else if (routeInfoText != null)
+                {
+                    routeInfoText.text = fErr;
+                }
+                return;
+            }
+
             if (sourceSettlement == null || selectedTargetRegion == null || currentPlan == null || !currentPlan.isValid) return;
+
+            GamePhaseManager gpm = GamePhaseManager.Instance;
+            PlayerState sender = gpm != null ? gpm.GetPlayer(sourceSettlement.ownerPlayerId) : null;
+            int ownerId = selectedTargetSettlement != null ? selectedTargetSettlement.ownerPlayerId : selectedTargetRegion.ownerPlayerID;
+            PlayerState targetOwner = gpm != null && ownerId != -1 ? gpm.GetPlayer(ownerId) : null;
+            if (gpm != null && sender != null && targetOwner != null && targetOwner != sender &&
+                !sender.IsAlliedWith(targetOwner) && !sender.IsAtWarWith(targetOwner))
+            {
+                if (gpm.TryDeclareWar(targetOwner.playerId, out string warErr))
+                    RecomputeRouteAndRender();
+                else
+                    routeInfoText.text = warErr;
+                return;
+            }
 
             bool forceAttackWall = currentPlan.blockedByWallOrGate && !currentPlan.requiresSea;
             if (GamePhaseManager.Instance.TryDispatchGarrisonRoute(
-                sourceSettlement, selectedTargetRegion, sendRatio, currentPlan.requiresSea, forceAttackWall, out string reason))
+                sourceSettlement, selectedTargetRegion, sendRatio, currentPlan.requiresSea, forceAttackWall, out string reason, selectedTargetSettlement?.settlementId))
             {
                 Close();
                 GamePhaseManager.Instance.NotifyWorldStateChanged();
@@ -549,6 +982,31 @@ namespace ConquerorOfDimension.UI
 
             snapshotTex.SetPixels32(buffer);
             snapshotTex.Apply(false);
+        }
+
+        private static SettlementInstance FindSettlementAtCell(Region reg, int gx, int gy)
+        {
+            if (reg == null) return null;
+            for (int i = 0; i < reg.Settlements.Count; i++)
+            {
+                SettlementInstance s = reg.Settlements[i];
+                if (s == null) continue;
+                if (gx >= s.originX && gx < s.originX + s.width && gy >= s.originY && gy < s.originY + s.height)
+                    return s;
+            }
+            return null;
+        }
+
+        private static SettlementInstance FindDefaultTargetSettlement(Region reg, int attackerPlayerId)
+        {
+            if (reg == null) return null;
+            for (int i = 0; i < reg.Settlements.Count; i++)
+            {
+                SettlementInstance s = reg.Settlements[i];
+                if (s != null && s.ownerPlayerId != attackerPlayerId)
+                    return s;
+            }
+            return reg.Settlements.Count > 0 ? reg.Settlements[0] : null;
         }
 
         private static Color32 GetRouteTileColor(WorldGridMap grid, GamePhaseManager gpm, PlayerState sender, Vector2Int pt, bool blocked)

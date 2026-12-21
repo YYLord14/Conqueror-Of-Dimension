@@ -13,6 +13,8 @@ namespace ConquerorOfDimension.Managers
     public class PendingBattleOrder
     {
         public Army attackerArmy;
+        public Fleet attackerFleet;
+        public bool isNavalBattle;
         public Region targetRegion;
         public SettlementInstance targetSettlement;
         public MapWallEdgeSegment blockingWall;
@@ -48,6 +50,7 @@ namespace ConquerorOfDimension.Managers
         public BattleState ActiveBattle { get; private set; }
 
         public List<BattleHistoryEntry> BattleHistory { get; } = new List<BattleHistoryEntry>();
+        public List<TreatyHistoryEntry> TreatyHistory { get; } = new List<TreatyHistoryEntry>();
         public List<DiplomaticProposal> PendingProposals { get; } = new List<DiplomaticProposal>();
         public List<ActiveTributeTreaty> ActiveTributeTreaties { get; } = new List<ActiveTributeTreaty>();
 
@@ -68,8 +71,18 @@ namespace ConquerorOfDimension.Managers
         public event Action<BattleState> OnBattleCompleted;
         public event Action<BattleHistoryEntry> OnPostBattleReportReady;
         public event Action<int, int> OnMilitaryAccessDeniedPrompt;
+        public event Action<PlayerState> OnPlayerDefeated;
+        public event Action<int> OnGameOver;
+        public event Action OnLast15SecondsWarning;
+        public event Action<BattleState, float> OnBattleConfirmationTick;
+
+        public int WinnerPlayerId { get; private set; } = -1;
 
         private Coroutine battleRoutine;
+        private bool last15SecWarned = false;
+        private UnitDefinitionSO runtimeMilitiaDef;
+        private bool battleConfirmedAttacker = false;
+        private bool battleConfirmedDefender = false;
 
         private void Awake()
         {
@@ -123,6 +136,12 @@ namespace ConquerorOfDimension.Managers
             if (currentPhase != GamePhase.Planning) return;
 
             dayRemainingSeconds -= Time.deltaTime;
+            if (!last15SecWarned && dayRemainingSeconds <= 15f && dayRemainingSeconds > 0f)
+            {
+                last15SecWarned = true;
+                OnLast15SecondsWarning?.Invoke();
+            }
+
             if (dayRemainingSeconds <= 0f)
             {
                 dayRemainingSeconds = 0f;
@@ -139,6 +158,7 @@ namespace ConquerorOfDimension.Managers
         {
             Players.Clear();
             BattleHistory.Clear();
+            TreatyHistory.Clear();
             PendingProposals.Clear();
             ActiveTributeTreaties.Clear();
 
@@ -151,11 +171,17 @@ namespace ConquerorOfDimension.Managers
                 startResources = RoomSettings.Instance.startingResources;
             }
 
+            if (OnlineSessionManager.Instance != null)
+            {
+                OnlineSessionManager.Instance.SyncLobbyPlayersToRoomSettings();
+            }
+
             // Her yerleşke kendi yerel nüfusunu taşır; Başkent kurulduğunda 2 hazır ev (10 nüfus) ile başlar, köyler 0 nüfusla başlar.
             for (int i = 0; i < playerCount; i++)
             {
                 int teamId = RoomSettings.Instance != null ? RoomSettings.Instance.GetTeamIdForPlayer(i) : i;
-                Players.Add(new PlayerState(i, teamId, $"Player {i + 1}", startResources, 0));
+                string pName = RoomSettings.Instance != null ? RoomSettings.Instance.GetPlayerName(i) : $"Player {i + 1}";
+                Players.Add(new PlayerState(i, teamId, pName, startResources, 0));
             }
 
             if (useNotebookWorldMap)
@@ -167,7 +193,24 @@ namespace ConquerorOfDimension.Managers
                 allRegions.AddRange(FindObjectsOfType<Region>(true));
             }
 
+            EnsureRuntimeCaptainGuildInCatalog();
             SetPhase(GamePhase.Draft);
+        }
+
+        private void EnsureRuntimeCaptainGuildInCatalog()
+        {
+            if (catalog == null || catalog.buildings == null) return;
+            for (int i = 0; i < catalog.buildings.Count; i++)
+            {
+                if (catalog.buildings[i] != null && catalog.buildings[i].buildingId == "captain_guild")
+                    return;
+            }
+            BuildingDefinitionSO capGuild = ScriptableObject.CreateInstance<BuildingDefinitionSO>();
+            capGuild.buildingId = "captain_guild";
+            capGuild.displayName = "Kaptan Locası";
+            capGuild.category = BuildingCategory.Political;
+            capGuild.buildCost = new ResourceBundle(100, 0, 0, 0, 20);
+            catalog.buildings.Add(capGuild);
         }
 
         public void SetLocalPlayerId(int playerId)
@@ -188,6 +231,58 @@ namespace ConquerorOfDimension.Managers
         }
 
         public PlayerState GetLocalPlayer() => GetPlayer(localPlayerId);
+
+        public string GetPlayerDisplayName(int playerId)
+        {
+            PlayerState p = GetPlayer(playerId);
+            if (p != null && !string.IsNullOrWhiteSpace(p.displayName))
+                return p.displayName;
+            if (RoomSettings.Instance != null)
+                return RoomSettings.Instance.GetPlayerName(playerId);
+            return L.T($"Player {playerId + 1}", $"Oyuncu {playerId + 1}");
+        }
+
+        public Color GetPlayerColor(int playerId)
+        {
+            if (DraftManager.Instance != null)
+                return DraftManager.Instance.GetPlayerColor(playerId);
+            if (RoomSettings.Instance != null)
+                return RoomSettings.Instance.GetPlayerColor(playerId);
+            return Color.white;
+        }
+
+        public string GetColoredPlayerName(int playerId)
+        {
+            string hex = ColorUtility.ToHtmlStringRGB(GetPlayerColor(playerId));
+            return $"<color=#{hex}><b>{GetPlayerDisplayName(playerId)}</b></color>";
+        }
+
+        public UnitDefinitionSO GetOrCreateMilitiaDefinition()
+        {
+            if (runtimeMilitiaDef != null) return runtimeMilitiaDef;
+            if (catalog != null && catalog.units != null)
+            {
+                for (int i = 0; i < catalog.units.Count; i++)
+                {
+                    if (catalog.units[i] != null && catalog.units[i].unitId == "militia")
+                    {
+                        runtimeMilitiaDef = catalog.units[i];
+                        return runtimeMilitiaDef;
+                    }
+                }
+            }
+
+            runtimeMilitiaDef = ScriptableObject.CreateInstance<UnitDefinitionSO>();
+            runtimeMilitiaDef.unitId = "militia";
+            runtimeMilitiaDef.displayName = "Milis";
+            runtimeMilitiaDef.unitClass = UnitClass.Infantry;
+            runtimeMilitiaDef.roleTag = UnitRoleTag.Swordsman;
+            runtimeMilitiaDef.maxHealth = 50;
+            runtimeMilitiaDef.baseDamage = 10;
+            runtimeMilitiaDef.range = 1;
+            runtimeMilitiaDef.buildCost = SettlementInstance.MilitiaCost;
+            return runtimeMilitiaDef;
+        }
 
         public Region GetRegionById(string regionId)
         {
@@ -492,6 +587,23 @@ namespace ConquerorOfDimension.Managers
                 return false;
             }
 
+            if (currentPhase != GamePhase.Planning)
+            {
+                reason = L.T("Buildings can only be constructed in Planning phase.", "Bina yalnızca Planlama fazında inşa edilebilir.");
+                return false;
+            }
+
+            PlayerState localP = GetPlayer(localPlayerId);
+            if (localP == null)
+            {
+                reason = L.T("Player not found.", "Oyuncu bulunamadı.");
+                return false;
+            }
+            if (!localP.CanConstructBuilding(settlement, building, out reason))
+            {
+                return false;
+            }
+
             if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline)
             {
                 NetworkGameBridge.Instance.SubmitAction(new NetActionPacket
@@ -544,6 +656,23 @@ namespace ConquerorOfDimension.Managers
                 return false;
             }
 
+            if (currentPhase != GamePhase.Planning)
+            {
+                reason = L.T("Units can only be recruited in Planning phase.", "Asker yalnızca Planlama fazında üretilebilir.");
+                return false;
+            }
+
+            PlayerState localP = GetPlayer(localPlayerId);
+            if (localP == null)
+            {
+                reason = L.T("Player not found.", "Oyuncu bulunamadı.");
+                return false;
+            }
+            if (!localP.CanRecruitUnits(settlement, unit, count, out reason))
+            {
+                return false;
+            }
+
             if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline)
             {
                 NetworkGameBridge.Instance.SubmitAction(new NetActionPacket
@@ -559,6 +688,31 @@ namespace ConquerorOfDimension.Managers
             }
 
             return ExecuteRecruitUnitsAuthoritative(localPlayerId, settlement, unit, count, out reason);
+        }
+
+        public bool TrySetDailyMilitiaProduction(SettlementInstance settlement, int newAmount, out string reason)
+        {
+            if (currentPhase != GamePhase.Planning)
+            {
+                reason = L.T("Militia production can only be adjusted in Planning phase.", "Milis üretimi yalnızca Planlama fazında ayarlanabilir.");
+                return false;
+            }
+            if (settlement == null || settlement.ownerPlayerId != localPlayerId)
+            {
+                reason = L.T("You do not own this settlement.", "Bu yerleşke size ait değil.");
+                return false;
+            }
+            if (!settlement.CanProduceMilitia())
+            {
+                reason = L.T("Militia can only be produced in Capital, City, or Fortress.", "Milis sadece Başkent, Şehir ve Kale'de üretilebilir.");
+                return false;
+            }
+
+            settlement.dailyMilitiaProduction = Mathf.Clamp(newAmount, 0, 20);
+            reason = string.Empty;
+            SyncLocalResourceUI();
+            OnWorldStateChanged?.Invoke();
+            return true;
         }
 
         public bool ExecuteRecruitUnitsAuthoritative(int playerId, SettlementInstance settlement, UnitDefinitionSO unit, int count, out string reason)
@@ -719,6 +873,89 @@ namespace ConquerorOfDimension.Managers
             return ExecuteBuildMapWallAuthoritative(localPlayerId, wallDef, startX, startY, dir, out reason);
         }
 
+        public bool TryDestroyBuilding(SettlementInstance settlement, string buildingId, out ResourceBundle refunded, out string reason)
+        {
+            refunded = default;
+            if (currentPhase != GamePhase.Planning)
+            {
+                reason = L.T("Buildings can only be demolished in Planning phase.", "Binalar yalnızca Planlama fazında silinebilir.");
+                return false;
+            }
+
+            PlayerState player = GetPlayer(localPlayerId);
+            if (player == null || settlement == null || settlement.ownerPlayerId != localPlayerId)
+            {
+                reason = L.T("You do not own this settlement.", "Bu yerleşke size ait değil.");
+                return false;
+            }
+
+            int idx = -1;
+            for (int i = settlement.buildings.Count - 1; i >= 0; i--)
+            {
+                if (settlement.buildings[i] != null && settlement.buildings[i].buildingId == buildingId)
+                {
+                    idx = i;
+                    break;
+                }
+            }
+
+            if (idx < 0 || !settlement.RemoveBuildingAt(idx, out BuildingDefinitionSO removed))
+            {
+                reason = L.T("Building not found.", "Bina bulunamadı.");
+                return false;
+            }
+
+            refunded = removed.buildCost.GetHalfRefundRoundedDownTo5();
+            player.resources.Add(refunded);
+            RefreshSettlementVisual(settlement);
+            RefreshAllMapShipVisuals();
+            SyncLocalResourceUI();
+            OnWorldStateChanged?.Invoke();
+            reason = string.Empty;
+            return true;
+        }
+
+        public bool TryDestroyMapWall(string wallId, out ResourceBundle refunded, out string reason)
+        {
+            refunded = default;
+            if (currentPhase != GamePhase.Planning)
+            {
+                reason = L.T("Walls can only be demolished in Planning phase.", "Duvarlar yalnızca Planlama fazında yıkılabilir.");
+                return false;
+            }
+
+            PlayerState player = GetPlayer(localPlayerId);
+            WorldGridMap grid = NotebookMapBuilder.Instance?.GridMap;
+            if (player == null || grid == null || string.IsNullOrEmpty(wallId))
+            {
+                reason = L.T("Wall not found.", "Duvar bulunamadı.");
+                return false;
+            }
+
+            int idx = grid.mapWallEdges.FindIndex(w => w != null && w.wallId == wallId);
+            if (idx < 0)
+            {
+                reason = L.T("Wall not found.", "Duvar bulunamadı.");
+                return false;
+            }
+
+            MapWallEdgeSegment seg = grid.mapWallEdges[idx];
+            if (seg.ownerPlayerId != localPlayerId)
+            {
+                reason = L.T("You do not own this wall.", "Bu duvar size ait değil.");
+                return false;
+            }
+
+            refunded = seg.definition != null ? seg.definition.buildCost.GetHalfRefundRoundedDownTo5() : default;
+            player.resources.Add(refunded);
+            grid.mapWallEdges.RemoveAt(idx);
+            NotebookMapBuilder.Instance.RemoveMapWallVisual(wallId);
+            SyncLocalResourceUI();
+            OnWorldStateChanged?.Invoke();
+            reason = string.Empty;
+            return true;
+        }
+
         public bool ExecuteBuildMapWallAuthoritative(int playerId, WallDefinitionSO wallDef, int startX, int startY, EdgeOrientation dir, out string reason)
         {
             if (currentPhase != GamePhase.Planning)
@@ -766,7 +1003,7 @@ namespace ConquerorOfDimension.Managers
             return true;
         }
 
-        public bool TryBuildShip(ShipDefinitionSO shipDef, out string reason)
+        public bool TryBuildShip(ShipDefinitionSO shipDef, out string reason, SettlementInstance preferredHarbor = null)
         {
             if (shipDef == null)
             {
@@ -780,16 +1017,17 @@ namespace ConquerorOfDimension.Managers
                 {
                     type = (int)NetActionType.BuildShip,
                     playerId = localPlayerId,
-                    intArg1 = (int)shipDef.shipType
+                    intArg1 = (int)shipDef.shipType,
+                    settlementId = preferredHarbor != null ? preferredHarbor.settlementId : string.Empty
                 });
                 reason = string.Empty;
                 return true;
             }
 
-            return ExecuteBuildShipAuthoritative(localPlayerId, shipDef, out reason);
+            return ExecuteBuildShipAuthoritative(localPlayerId, shipDef, out reason, preferredHarbor);
         }
 
-        public bool ExecuteBuildShipAuthoritative(int playerId, ShipDefinitionSO shipDef, out string reason)
+        public bool ExecuteBuildShipAuthoritative(int playerId, ShipDefinitionSO shipDef, out string reason, SettlementInstance preferredHarbor = null)
         {
             if (currentPhase != GamePhase.Planning)
             {
@@ -803,7 +1041,7 @@ namespace ConquerorOfDimension.Managers
                 reason = L.T("Player not found.", "Oyuncu bulunamadı.");
                 return false;
             }
-            if (!player.TryBuildShip(shipDef, catalog, out reason)) return false;
+            if (!player.TryBuildShip(shipDef, catalog, out reason, preferredHarbor)) return false;
 
             RefreshAllMapShipVisuals();
             SyncLocalResourceUI();
@@ -854,6 +1092,70 @@ namespace ConquerorOfDimension.Managers
             return true;
         }
 
+        public bool TryRecruitCaptain(out string reason)
+        {
+            if (currentPhase != GamePhase.Planning)
+            {
+                reason = L.T("Captains can only be hired in Planning phase.", "Kaptan yalnızca Planlama fazında alınabilir.");
+                return false;
+            }
+            PlayerState player = GetPlayer(localPlayerId);
+            if (player == null)
+            {
+                reason = L.T("Player not found.", "Oyuncu bulunamadı.");
+                return false;
+            }
+            if (!player.TryRecruitCaptain(50, out reason)) return false;
+            SyncLocalResourceUI();
+            OnWorldStateChanged?.Invoke();
+            return true;
+        }
+
+        public bool TryDispatchFleetAttack(Fleet fleet, SettlementInstance targetHarbor, out string reason)
+        {
+            if (currentPhase != GamePhase.Planning)
+            {
+                reason = L.T("Fleets can only sail in Planning phase.", "Donanma yalnızca Planlama fazında sefere çıkabilir.");
+                return false;
+            }
+            PlayerState player = GetPlayer(localPlayerId);
+            if (player == null || fleet == null || fleet.ownerPlayerId != localPlayerId || !fleet.HasAliveShips() || fleet.isSailing)
+            {
+                reason = L.T("Invalid or already sailing fleet.", "Geçersiz veya zaten seferde olan donanma.");
+                return false;
+            }
+            if (targetHarbor == null || targetHarbor.definition == null || targetHarbor.definition.settlementType != SettlementType.Harbor)
+            {
+                reason = L.T("Select an enemy Harbor!", "Saldırmak için düşman bir Liman seçin!");
+                return false;
+            }
+            if (targetHarbor.ownerPlayerId == localPlayerId)
+            {
+                reason = L.T("Cannot attack your own Harbor.", "Kendi limanınıza saldıramazsınız.");
+                return false;
+            }
+
+            PlayerState targetOwner = GetPlayer(targetHarbor.ownerPlayerId);
+            if (targetOwner != null && !player.IsAlliedWith(targetOwner) && !player.IsAtWarWith(targetOwner))
+            {
+                reason = L.T($"Declare War on {GetPlayerDisplayName(targetOwner.playerId)} first!", $"Önce {GetPlayerDisplayName(targetOwner.playerId)} ülkesine Savaş Açın!");
+                return false;
+            }
+
+            Region fromReg = GetRegionById(fleet.currentRegionId);
+            Region toReg = GetRegionById(targetHarbor.regionId);
+            int days = (fromReg != null && toReg != null) ? CalculateTravelDays(fromReg, toReg) : 2;
+            fleet.StartSail(targetHarbor.regionId, targetHarbor.settlementId, days);
+
+            if (targetOwner != null && targetOwner.playerId == localPlayerId && player.playerId != localPlayerId)
+                NotebookSoundFX.PlayBattleAlert();
+
+            SyncLocalResourceUI();
+            OnWorldStateChanged?.Invoke();
+            reason = string.Empty;
+            return true;
+        }
+
         public bool TryConvertResource(ResourceType source, ResourceType target, int sourceAmount, int targetAmount, out string reason)
         {
             if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline)
@@ -882,26 +1184,58 @@ namespace ConquerorOfDimension.Managers
             }
 
             PlayerState player = GetPlayer(playerId);
-            if (player == null || player.resources.Get(source) < sourceAmount)
+            if (player == null)
             {
-                reason = L.T($"Not enough {source}.", $"Yeterli {source} yok.");
+                reason = L.T("Player not found.", "Oyuncu bulunamadı.");
                 return false;
             }
 
-            player.resources.Add(source, -sourceAmount);
+            int actualCost = player.GetAdjustedConversionCost(sourceAmount);
+            if (player.resources.Get(source) < actualCost)
+            {
+                reason = L.T($"Not enough {L.Res(source)} (inflation requires {actualCost}).", $"Yetersiz {L.Res(source)} (enflasyon nedeniyle {actualCost} gerekli).");
+                return false;
+            }
+
+            player.resources.Add(source, -actualCost);
             player.resources.Add(target, targetAmount);
+            player.domesticConversionCount++;
             SyncLocalResourceUI();
             OnWorldStateChanged?.Invoke();
             reason = string.Empty;
             return true;
         }
 
-        // === Gelişmiş Diplomasi: Haraçlı Ateşkes Teklifleri & Ordu Geçiş İzni ===
+        public void LogTreatyHistory(string summaryEn, string summaryTr)
+        {
+            TreatyHistory.Add(new TreatyHistoryEntry
+            {
+                day = currentDay,
+                summaryEn = summaryEn,
+                summaryTr = summaryTr
+            });
+        }
 
-        public bool TrySendTributeProposal(int targetPlayerId, bool iPayTribute, ResourceType resource, int dailyAmount, int durationDays, out string reason)
+        // === Gelişmiş Diplomasi: Çoklu Antlaşma Teklifleri & Ordu Geçiş İzni ===
+
+        public bool TrySendMultiTreatyProposal(
+            int targetPlayerId,
+            bool iPayTribute,
+            ResourceType resource,
+            int dailyAmount,
+            int durationDays,
+            bool includeCeasefire,
+            bool includeAlliance,
+            bool includeMilitaryAccess,
+            bool includeTrade,
+            out string reason)
         {
             if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline)
             {
+                int flags = (includeCeasefire ? 1 : 0) |
+                            (includeAlliance ? 2 : 0) |
+                            (includeMilitaryAccess ? 4 : 0) |
+                            (includeTrade ? 8 : 0);
                 NetworkGameBridge.Instance.SubmitAction(new NetActionPacket
                 {
                     type = (int)NetActionType.SendTributeProposal,
@@ -909,27 +1243,55 @@ namespace ConquerorOfDimension.Managers
                     intArg1 = targetPlayerId,
                     floatArg = iPayTribute ? 1f : 0f,
                     intArg2 = (int)resource,
-                    intArg3 = dailyAmount,
-                    strArg = durationDays.ToString()
+                    intArg3 = Mathf.Max(0, dailyAmount),
+                    strArg = $"{Mathf.Max(1, durationDays)}|{flags}"
                 });
                 reason = string.Empty;
                 return true;
             }
 
-            return ExecuteSendTributeProposalAuthoritative(localPlayerId, targetPlayerId, iPayTribute, resource, dailyAmount, durationDays, out reason);
+            return ExecuteSendTributeProposalAuthoritative(
+                localPlayerId, targetPlayerId, iPayTribute, resource, dailyAmount, durationDays,
+                includeCeasefire, includeAlliance, includeMilitaryAccess, includeTrade, out reason);
+        }
+
+        public bool TrySendTributeProposal(int targetPlayerId, bool iPayTribute, ResourceType resource, int dailyAmount, int durationDays, out string reason)
+        {
+            return TrySendMultiTreatyProposal(targetPlayerId, iPayTribute, resource, dailyAmount, durationDays, true, false, false, false, out reason);
         }
 
         public bool ExecuteSendTributeProposalAuthoritative(int fromPlayerId, int toPlayerId, bool fromPaysTribute, ResourceType resource, int dailyAmount, int durationDays, out string reason)
         {
+            return ExecuteSendTributeProposalAuthoritative(fromPlayerId, toPlayerId, fromPaysTribute, resource, dailyAmount, durationDays, true, false, false, false, out reason);
+        }
+
+        public bool ExecuteSendTributeProposalAuthoritative(
+            int fromPlayerId,
+            int toPlayerId,
+            bool fromPaysTribute,
+            ResourceType resource,
+            int dailyAmount,
+            int durationDays,
+            bool includeCeasefire,
+            bool includeAlliance,
+            bool includeMilitaryAccess,
+            bool includeTrade,
+            out string reason)
+        {
             PlayerState fromP = GetPlayer(fromPlayerId);
             PlayerState toP = GetPlayer(toPlayerId);
-            if (fromP == null || toP == null || fromPlayerId == toPlayerId || dailyAmount <= 0 || durationDays <= 0)
+            if (fromP == null || toP == null || fromPlayerId == toPlayerId || durationDays <= 0)
             {
-                reason = L.T("Invalid peace/tribute proposal.", "Geçersiz haraç/barış teklifi.");
+                reason = L.T("Invalid treaty proposal.", "Geçersiz antlaşma teklifi.");
+                return false;
+            }
+            if (dailyAmount <= 0 && !includeCeasefire && !includeAlliance && !includeMilitaryAccess && !includeTrade)
+            {
+                reason = L.T("Select at least one treaty clause or tribute.", "En az bir antlaşma maddesi veya haraç seçin.");
                 return false;
             }
 
-            // Aynı kişiler arasındaki eski bekleyen haraç teklifini güncelle
+            // Aynı kişiler arasındaki eski bekleyen teklifi güncelle
             PendingProposals.RemoveAll(p =>
                 p.kind == DiplomaticProposalKind.TributeCeasefire &&
                 ((p.fromPlayerId == fromPlayerId && p.toPlayerId == toPlayerId) ||
@@ -944,8 +1306,12 @@ namespace ConquerorOfDimension.Managers
                 tributePayerId = fromPaysTribute ? fromPlayerId : toPlayerId,
                 tributeReceiverId = fromPaysTribute ? toPlayerId : fromPlayerId,
                 resourceType = resource,
-                dailyAmount = dailyAmount,
-                durationDays = durationDays
+                dailyAmount = Mathf.Max(0, dailyAmount),
+                durationDays = durationDays,
+                includeCeasefire = includeCeasefire,
+                includeAlliance = includeAlliance,
+                includeMilitaryAccess = includeMilitaryAccess,
+                includeTrade = includeTrade
             });
 
             OnWorldStateChanged?.Invoke();
@@ -983,20 +1349,70 @@ namespace ConquerorOfDimension.Managers
 
             if (accept)
             {
-                ActiveTributeTreaties.Add(new ActiveTributeTreaty
-                {
-                    treatyId = prop.proposalId,
-                    payerPlayerId = prop.tributePayerId,
-                    receiverPlayerId = prop.tributeReceiverId,
-                    resourceType = prop.resourceType,
-                    dailyAmount = prop.dailyAmount,
-                    remainingDays = prop.durationDays
-                });
-
                 PlayerState a = GetPlayer(prop.fromPlayerId);
                 PlayerState b = GetPlayer(prop.toPlayerId);
-                a?.SetTreaty(prop.toPlayerId, TreatyType.Ceasefire, true);
-                b?.SetTreaty(prop.fromPlayerId, TreatyType.Ceasefire, true);
+
+                if (prop.dailyAmount > 0)
+                {
+                    ActiveTributeTreaties.Add(new ActiveTributeTreaty
+                    {
+                        treatyId = prop.proposalId,
+                        payerPlayerId = prop.tributePayerId,
+                        receiverPlayerId = prop.tributeReceiverId,
+                        resourceType = prop.resourceType,
+                        dailyAmount = prop.dailyAmount,
+                        remainingDays = prop.durationDays
+                    });
+                }
+
+                List<string> clausesEn = new List<string>();
+                List<string> clausesTr = new List<string>();
+
+                if (prop.includeCeasefire)
+                {
+                    a?.SetTreaty(prop.toPlayerId, TreatyType.Ceasefire, true);
+                    b?.SetTreaty(prop.fromPlayerId, TreatyType.Ceasefire, true);
+                    a?.SetTreaty(prop.toPlayerId, TreatyType.War, false);
+                    b?.SetTreaty(prop.fromPlayerId, TreatyType.War, false);
+                    clausesEn.Add("Peace/Ceasefire");
+                    clausesTr.Add("Barış/Ateşkes");
+                }
+                if (prop.includeAlliance)
+                {
+                    a?.SetTreaty(prop.toPlayerId, TreatyType.Alliance, true);
+                    b?.SetTreaty(prop.fromPlayerId, TreatyType.Alliance, true);
+                    a?.SetTreaty(prop.toPlayerId, TreatyType.War, false);
+                    b?.SetTreaty(prop.fromPlayerId, TreatyType.War, false);
+                    clausesEn.Add("Alliance");
+                    clausesTr.Add("İttifak");
+                }
+                if (prop.includeMilitaryAccess)
+                {
+                    a?.SetTreaty(prop.toPlayerId, TreatyType.MilitaryAccess, true);
+                    b?.SetTreaty(prop.fromPlayerId, TreatyType.MilitaryAccess, true);
+                    clausesEn.Add("Military Access");
+                    clausesTr.Add("Geçiş İzni");
+                }
+                if (prop.includeTrade)
+                {
+                    a?.SetTreaty(prop.toPlayerId, TreatyType.Trade, true);
+                    b?.SetTreaty(prop.fromPlayerId, TreatyType.Trade, true);
+                    clausesEn.Add("Trade Pact");
+                    clausesTr.Add("Ticaret Antlaşması");
+                }
+                if (prop.dailyAmount > 0)
+                {
+                    string payerName = GetPlayer(prop.tributePayerId)?.displayName ?? $"P{prop.tributePayerId + 1}";
+                    string recName = GetPlayer(prop.tributeReceiverId)?.displayName ?? $"P{prop.tributeReceiverId + 1}";
+                    clausesEn.Add($"{payerName}->{recName} {prop.dailyAmount} {prop.resourceType}/day ({prop.durationDays}d)");
+                    clausesTr.Add($"{payerName}->{recName} {prop.dailyAmount} {L.Res(prop.resourceType)}/gün ({prop.durationDays}g)");
+                }
+
+                string nA = a?.displayName ?? $"P{prop.fromPlayerId + 1}";
+                string nB = b?.displayName ?? $"P{prop.toPlayerId + 1}";
+                LogTreatyHistory(
+                    $"{nA} & {nB} signed: {string.Join(", ", clausesEn)}",
+                    $"{nA} & {nB} imzaladı: {string.Join(", ", clausesTr)}");
             }
 
             OnWorldStateChanged?.Invoke();
@@ -1180,6 +1596,28 @@ namespace ConquerorOfDimension.Managers
             return true;
         }
 
+        public bool TryDeclareWar(int targetPlayerId, out string reason)
+        {
+            PlayerState local = GetPlayer(localPlayerId);
+            PlayerState target = GetPlayer(targetPlayerId);
+            if (local == null || target == null || local == target)
+            {
+                reason = L.T("Invalid war target.", "Geçersiz savaş hedefi.");
+                return false;
+            }
+            if (local.IsAlliedWith(target))
+            {
+                bool allowBetrayal = RoomSettings.Instance != null && RoomSettings.Instance.allowBetrayal;
+                if (!allowBetrayal)
+                {
+                    reason = L.T("Cannot declare war on an ally when betrayal is disabled.", "İhanet kapalıyken müttefike savaş açılamaz.");
+                    return false;
+                }
+            }
+            reason = string.Empty;
+            return TryDeclareWarForDeniedPassage(targetPlayerId);
+        }
+
         public bool TryDeclareWarForDeniedPassage(int targetPlayerId)
         {
             if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline)
@@ -1199,16 +1637,31 @@ namespace ConquerorOfDimension.Managers
         {
             PlayerState a = GetPlayer(attackerId);
             PlayerState b = GetPlayer(defenderId);
-            if (a == null || b == null) return false;
+            if (a == null || b == null || a == b) return false;
+            if (a.IsAlliedWith(b) && (RoomSettings.Instance == null || !RoomSettings.Instance.allowBetrayal))
+                return false;
 
             a.SetTreaty(defenderId, TreatyType.Ceasefire, false);
             b.SetTreaty(attackerId, TreatyType.Ceasefire, false);
             a.SetTreaty(defenderId, TreatyType.Alliance, false);
             b.SetTreaty(attackerId, TreatyType.Alliance, false);
+            a.SetTreaty(defenderId, TreatyType.Trade, false);
+            b.SetTreaty(attackerId, TreatyType.Trade, false);
+            a.SetTreaty(defenderId, TreatyType.MilitaryAccess, false);
+            b.SetTreaty(attackerId, TreatyType.MilitaryAccess, false);
+            a.SetTreaty(defenderId, TreatyType.War, true);
+            b.SetTreaty(attackerId, TreatyType.War, true);
 
             ActiveTributeTreaties.RemoveAll(t =>
                 (t.payerPlayerId == attackerId && t.receiverPlayerId == defenderId) ||
                 (t.payerPlayerId == defenderId && t.receiverPlayerId == attackerId));
+
+            LogTreatyHistory(
+                $"{a.displayName} declared WAR on {b.displayName}!",
+                $"{a.displayName}, {b.displayName} ülkesine SAVAŞ ilan etti!");
+
+            if (attackerId == localPlayerId || defenderId == localPlayerId)
+                NotebookSoundFX.PlayBattleAlert();
 
             OnWorldStateChanged?.Invoke();
             return true;
@@ -1257,6 +1710,9 @@ namespace ConquerorOfDimension.Managers
                 local.SetTreaty(targetPlayerId, TreatyType.Alliance, false);
                 target.SetTreaty(local.playerId, TreatyType.Alliance, false);
                 if (local.teamId == target.teamId) local.teamId = local.playerId + 100;
+                LogTreatyHistory(
+                    $"{local.displayName} broke Alliance with {target.displayName}!",
+                    $"{local.displayName}, {target.displayName} ile İttifakını bozdu!");
             }
             else
             {
@@ -1267,6 +1723,11 @@ namespace ConquerorOfDimension.Managers
                 }
                 local.SetTreaty(targetPlayerId, TreatyType.Alliance, true);
                 target.SetTreaty(local.playerId, TreatyType.Alliance, true);
+                local.SetTreaty(targetPlayerId, TreatyType.War, false);
+                target.SetTreaty(local.playerId, TreatyType.War, false);
+                LogTreatyHistory(
+                    $"{local.displayName} & {target.displayName} formed an Alliance.",
+                    $"{local.displayName} & {target.displayName} İttifak kurdu.");
             }
 
             OnWorldStateChanged?.Invoke();
@@ -1348,14 +1809,24 @@ namespace ConquerorOfDimension.Managers
                 return false;
             }
 
-            if (sender.resources.Get(resType) < amount)
+            if (!sender.HasTradeAgreementWith(receiver))
             {
-                reason = L.T($"Not enough {resType}.", $"Yeterli {resType} yok.");
+                reason = L.T("You must sign a Trade Agreement first.", "Önce Ticaret Antlaşması imzalamalısınız.");
                 return false;
             }
 
+            if (sender.resources.Get(resType) < amount)
+            {
+                reason = L.T($"Not enough {L.Res(resType)}.", $"Yeterli {L.Res(resType)} yok.");
+                return false;
+            }
+
+            int delivered = Mathf.Max(1, Mathf.FloorToInt(amount * 0.90f));
             sender.resources.Add(resType, -amount);
-            receiver.resources.Add(resType, amount);
+            receiver.resources.Add(resType, delivered);
+            LogTreatyHistory(
+                $"{sender.displayName} sent {amount} {resType} to {receiver.displayName} ({delivered} delivered after 10% tax)",
+                $"{sender.displayName}, {receiver.displayName} ülkesine {amount} {L.Res(resType)} gönderdi (%10 kesintiyle {delivered} ulaştı)");
             SyncLocalResourceUI();
             OnWorldStateChanged?.Invoke();
             reason = string.Empty;
@@ -1367,7 +1838,7 @@ namespace ConquerorOfDimension.Managers
             return TryDispatchGarrisonRoute(sourceSettlement, targetRegion, sendRatio, false, false, out reason);
         }
 
-        public bool TryDispatchGarrisonRoute(SettlementInstance sourceSettlement, Region targetRegion, float sendRatio, bool viaSea, bool forceAttackWall, out string reason)
+        public bool TryDispatchGarrisonRoute(SettlementInstance sourceSettlement, Region targetRegion, float sendRatio, bool viaSea, bool forceAttackWall, out string reason, string targetSettlementId = null)
         {
             if (sourceSettlement == null || targetRegion == null)
             {
@@ -1383,6 +1854,7 @@ namespace ConquerorOfDimension.Managers
                     playerId = localPlayerId,
                     settlementId = sourceSettlement.settlementId,
                     regionId = targetRegion.regionId,
+                    strArg = targetSettlementId ?? string.Empty,
                     intArg1 = viaSea ? 1 : 0,
                     intArg2 = forceAttackWall ? 1 : 0,
                     floatArg = sendRatio
@@ -1391,15 +1863,15 @@ namespace ConquerorOfDimension.Managers
                 return true;
             }
 
-            return ExecuteDispatchMarchAuthoritative(localPlayerId, sourceSettlement, targetRegion, sendRatio, viaSea, forceAttackWall, out reason);
+            return ExecuteDispatchMarchAuthoritative(localPlayerId, sourceSettlement, targetRegion, sendRatio, viaSea, forceAttackWall, out reason, targetSettlementId);
         }
 
         public bool ExecuteDispatchMarchAuthoritative(int playerId, SettlementInstance sourceSettlement, Region targetRegion, float sendRatio, out string reason)
         {
-            return ExecuteDispatchMarchAuthoritative(playerId, sourceSettlement, targetRegion, sendRatio, false, false, out reason);
+            return ExecuteDispatchMarchAuthoritative(playerId, sourceSettlement, targetRegion, sendRatio, false, false, out reason, null);
         }
 
-        public bool ExecuteDispatchMarchAuthoritative(int playerId, SettlementInstance sourceSettlement, Region targetRegion, float sendRatio, bool viaSea, bool forceAttackWall, out string reason)
+        public bool ExecuteDispatchMarchAuthoritative(int playerId, SettlementInstance sourceSettlement, Region targetRegion, float sendRatio, bool viaSea, bool forceAttackWall, out string reason, string targetSettlementId = null)
         {
             if (currentPhase != GamePhase.Planning)
             {
@@ -1408,44 +1880,63 @@ namespace ConquerorOfDimension.Managers
             }
 
             PlayerState player = GetPlayer(playerId);
-            if (player == null || sourceSettlement == null || sourceSettlement.ownerPlayerId != player.playerId || targetRegion == null)
+            if (sourceSettlement == null || sourceSettlement.ownerPlayerId != player.playerId || targetRegion == null)
             {
                 reason = L.T("Invalid march order.", "Geçersiz sefer emri.");
                 return false;
             }
 
-            if (sourceSettlement.garrison == null || !sourceSettlement.garrison.HasAliveUnits())
+            // Önce bölgedeki orduyu bul; yoksa yerleşke garnizonuna bak
+            Army sourceArmy = player.GetStationedArmyInRegion(sourceSettlement.regionId);
+            bool usingRegionArmy = sourceArmy != null && sourceArmy.HasAliveUnits();
+            if (!usingRegionArmy)
             {
-                reason = L.T("No soldiers in this settlement garrison.", "Bu yerleşkenin garnizonunda gönderilecek asker yok.");
-                return false;
+                if (sourceSettlement.garrison == null || !sourceSettlement.garrison.HasAliveUnits())
+                {
+                    reason = L.T("No army stationed in this region.", "Bu bölgede gönderilecek ordu yok.");
+                    return false;
+                }
+                sourceArmy = sourceSettlement.garrison;
             }
 
-            int activeArmies = 0;
-            for (int i = 0; i < player.armies.Count; i++)
+            float ratio = Mathf.Clamp(sendRatio <= 0f ? 1f : sendRatio, 0.1f, 1f);
+            bool willSplitNewArmy = !usingRegionArmy || ratio < 0.99f;
+
+            player.armies.RemoveAll(a => a == null || !a.HasAliveUnits());
+            if (willSplitNewArmy && player.armies.Count >= player.unlockedCommanderSlots)
             {
-                if (player.armies[i].isMarching && player.armies[i].HasAliveUnits()) activeArmies++;
-            }
-            if (activeArmies >= player.unlockedCommanderSlots)
-            {
-                reason = L.T($"Commander limit reached ({activeArmies}/{player.unlockedCommanderSlots}). Hire a Commander at Commander Guild!",
-                    $"Komutan limiti doldu ({activeArmies}/{player.unlockedCommanderSlots}). Komutan Locasından yeni komutan alın!");
+                reason = L.T($"Commander limit reached ({player.armies.Count}/{player.unlockedCommanderSlots}). Send 100% or hire a Commander!",
+                    $"Yetersiz komutan ({player.armies.Count}/{player.unlockedCommanderSlots}). Ordunun %100'ünü gönderin veya yeni komutan alın!");
                 return false;
             }
 
             Region fromRegion = GetRegionById(sourceSettlement.regionId);
-            if (fromRegion == null || fromRegion == targetRegion)
+            SettlementInstance targetSet = !string.IsNullOrEmpty(targetSettlementId) ? FindSettlementById(targetSettlementId) : null;
+            bool sameRegionEnemySettlement = fromRegion != null && fromRegion == targetRegion && targetSet != null && targetSet.ownerPlayerId != player.playerId;
+
+            if (fromRegion == null || (fromRegion == targetRegion && !sameRegionEnemySettlement))
             {
                 reason = L.T("Target region must differ from source region.", "Hedef bölge mevcut bölgeden farklı olmalıdır.");
                 return false;
             }
+            int ownerIdForWar = targetSet != null ? targetSet.ownerPlayerId : targetRegion.ownerPlayerID;
+            PlayerState targetOwner = ownerIdForWar != -1 ? GetPlayer(ownerIdForWar) : null;
+            if (targetOwner != null && targetOwner != player && !player.IsAlliedWith(targetOwner))
+            {
+                if (!player.IsAtWarWith(targetOwner))
+                {
+                    reason = L.T($"Declare War on {GetPlayerDisplayName(targetOwner.playerId)} first before attacking!",
+                        $"Saldırmadan önce {GetPlayerDisplayName(targetOwner.playerId)} ülkesine Savaş Açmalısınız!");
+                    return false;
+                }
+            }
 
-            float ratio = Mathf.Clamp(sendRatio <= 0f ? 1f : sendRatio, 0.1f, 1f);
             List<(UnitDefinitionSO def, int takeCount)> toTransfer = new List<(UnitDefinitionSO, int)>();
             int totalToSend = 0;
 
-            for (int i = 0; i < sourceSettlement.garrison.formation.Count; i++)
+            for (int i = 0; i < sourceArmy.formation.Count; i++)
             {
-                UnitStack st = sourceSettlement.garrison.formation[i];
+                UnitStack st = sourceArmy.formation[i];
                 if (!st.IsAlive) continue;
                 int take = ratio >= 0.99f ? st.count : Mathf.Clamp(Mathf.CeilToInt(st.count * ratio), 1, st.count);
                 toTransfer.Add((st.definition, take));
@@ -1453,10 +1944,10 @@ namespace ConquerorOfDimension.Managers
             }
 
             WorldGridMap grid = NotebookMapBuilder.Instance?.GridMap;
-            bool needsSea = grid != null && grid.RequiresSeaCrossing(fromRegion.regionIndex, targetRegion.regionIndex);
+            bool needsSea = !sameRegionEnemySettlement && grid != null && grid.RequiresSeaCrossing(fromRegion.regionIndex, targetRegion.regionIndex);
             string blockingWallId = string.Empty;
 
-            if (grid != null)
+            if (grid != null && !sameRegionEnemySettlement)
             {
                 ExpeditionRoutePlan plan = grid.FindExpeditionRoute(sourceSettlement, targetRegion, player, GetPlayer, viaSea);
                 if (!plan.isValid)
@@ -1489,43 +1980,59 @@ namespace ConquerorOfDimension.Managers
                 if (transportCap < totalToSend)
                 {
                     reason = L.T(
-                        $"Sea crossing needs Transport Ships! Capacity: {transportCap} / Army: {totalToSend}.",
-                        $"Deniz geçişi için Taşıma Gemisi gerekli! Kapasite: {transportCap} / Ordu: {totalToSend}.");
+                        $"Insufficient ships, cannot send army! (Capacity: {transportCap} / Army: {totalToSend})",
+                        $"Gemi yetersiz, ordu gönderemiyoruz! (Kapasite: {transportCap} / Ordu: {totalToSend})");
                     return false;
                 }
             }
 
-            Army expedition = new Army(
-                $"army_{player.playerId}_{player.armies.Count + 1}",
-                player.playerId,
-                $"Army #{player.armies.Count + 1}",
-                sourceSettlement.regionId
-            );
-            expedition.viaSea = needsSea;
-            expedition.blockingWallId = blockingWallId;
+            int travelDays = sameRegionEnemySettlement ? 1 : CalculateTravelDays(fromRegion, targetRegion);
 
-            for (int i = 0; i < toTransfer.Count; i++)
+            if (usingRegionArmy && ratio >= 0.99f)
             {
-                UnitDefinitionSO def = toTransfer[i].def;
-                int take = toTransfer[i].takeCount;
-                for (int s = 0; s < sourceSettlement.garrison.formation.Count; s++)
+                sourceArmy.viaSea = needsSea;
+                sourceArmy.blockingWallId = blockingWallId;
+                sourceArmy.targetSettlementId = targetSettlementId ?? string.Empty;
+                sourceArmy.originSettlementId = sourceSettlement.settlementId;
+                sourceArmy.StartMarch(targetRegion.regionId, travelDays);
+            }
+            else
+            {
+                Army expedition = new Army(
+                    $"army_{player.playerId}_{player.armies.Count + 1}",
+                    player.playerId,
+                    $"{player.displayName} #{player.armies.Count + 1}",
+                    sourceSettlement.regionId
+                );
+                expedition.viaSea = needsSea;
+                expedition.blockingWallId = blockingWallId;
+                expedition.targetSettlementId = targetSettlementId ?? string.Empty;
+                expedition.originSettlementId = sourceSettlement.settlementId;
+
+                for (int i = 0; i < toTransfer.Count; i++)
                 {
-                    UnitStack gst = sourceSettlement.garrison.formation[s];
-                    if (gst.definition == def && gst.count > 0)
+                    UnitDefinitionSO def = toTransfer[i].def;
+                    int take = toTransfer[i].takeCount;
+                    for (int s = 0; s < sourceArmy.formation.Count; s++)
                     {
-                        int actual = Mathf.Min(take, gst.count);
-                        gst.count -= actual;
-                        if (gst.count <= 0) gst.frontUnitRemainingHp = 0;
-                        expedition.AddUnits(def, actual);
-                        break;
+                        UnitStack gst = sourceArmy.formation[s];
+                        if (gst.definition == def && gst.count > 0)
+                        {
+                            int actual = Mathf.Min(take, gst.count);
+                            gst.count -= actual;
+                            if (gst.count <= 0) gst.frontUnitRemainingHp = 0;
+                            expedition.AddUnits(def, actual);
+                            break;
+                        }
                     }
                 }
+                sourceArmy.formation.RemoveAll(s => !s.IsAlive);
+                expedition.StartMarch(targetRegion.regionId, travelDays);
+                player.armies.Add(expedition);
             }
-            sourceSettlement.garrison.formation.RemoveAll(s => !s.IsAlive);
 
-            int travelDays = CalculateTravelDays(fromRegion, targetRegion);
-            expedition.StartMarch(targetRegion.regionId, travelDays);
-            player.armies.Add(expedition);
+            if (targetOwner != null && targetOwner.playerId == localPlayerId && player.playerId != localPlayerId)
+                NotebookSoundFX.PlayBattleAlert();
 
             RefreshSettlementVisual(sourceSettlement);
             SyncLocalResourceUI();
@@ -1585,8 +2092,15 @@ namespace ConquerorOfDimension.Managers
 
         public void StartPlanningPhase()
         {
-            float duration = RoomSettings.Instance != null ? RoomSettings.Instance.dayDurationInSeconds : 300f;
+            float duration = 300f;
+            if (RoomSettings.Instance != null)
+            {
+                duration = currentDay <= 1
+                    ? RoomSettings.Instance.firstDayDurationInSeconds
+                    : RoomSettings.Instance.dayDurationInSeconds;
+            }
             dayRemainingSeconds = duration;
+            last15SecWarned = false;
 
             for (int i = 0; i < Players.Count; i++)
             {
@@ -1606,7 +2120,8 @@ namespace ConquerorOfDimension.Managers
                 {
                     type = (int)NetActionType.SetReady,
                     playerId = playerId,
-                    intArg1 = ready ? 1 : 0
+                    intArg1 = ready ? 1 : 0,
+                    intArg2 = currentDay
                 });
                 return;
             }
@@ -1624,18 +2139,40 @@ namespace ConquerorOfDimension.Managers
             player.isReady = ready;
             OnWorldStateChanged?.Invoke();
 
-            if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsClientOnly) return;
-
-            if (AreAllAlivePlayersReady())
+            if (NetworkGameBridge.Instance == null || !NetworkGameBridge.Instance.IsOnline)
             {
-                NetworkGameBridge.Instance?.HostBroadcastEndPlanning();
-                ExecuteEndPlanningAuthoritative();
+                if (AreAllAlivePlayersReady())
+                {
+                    ExecuteEndPlanningAuthoritative();
+                }
             }
         }
 
         public void SetLocalPlayerReady()
         {
             SetPlayerReady(localPlayerId, true);
+        }
+
+        public bool AreAllAlivePlayersReadyPublic() => AreAllAlivePlayersReady();
+
+        public int GetReadyMask()
+        {
+            int mask = 0;
+            for (int i = 0; i < Players.Count && i < 30; i++)
+            {
+                if (Players[i].isReady) mask |= (1 << i);
+            }
+            return mask;
+        }
+
+        public void ApplyReadyMask(int mask, int day)
+        {
+            if (day > 0 && day != currentDay) return;
+            for (int i = 0; i < Players.Count && i < 30; i++)
+            {
+                Players[i].isReady = (mask & (1 << i)) != 0;
+            }
+            OnWorldStateChanged?.Invoke();
         }
 
         private bool AreAllAlivePlayersReady()
@@ -1648,8 +2185,11 @@ namespace ConquerorOfDimension.Managers
             return true;
         }
 
+        public static int GetDisplayTravelDays(int internalTicks) => Mathf.Max(0, internalTicks - 1);
+
         /// <summary>
-        /// Bitişik = 2 gün, aynı kıta uzak = 3 gün, deniz aşırı = 4..6 gün (en uzak köşe 6 gün).
+        /// Kendi/Müttefik bitişik kara-köprü = 1 tik (0 gün bekleme, ertesi gün varış),
+        /// normal = 2 tik (1 gün bekleme), en uzak deniz aşırı = 3 tik (2 gün bekleme).
         /// </summary>
         public int CalculateTravelDays(Region fromRegion, Region toRegion)
         {
@@ -1658,22 +2198,26 @@ namespace ConquerorOfDimension.Managers
             WorldGridMap grid = NotebookMapBuilder.Instance?.GridMap;
             if (grid != null && fromRegion.regionIndex >= 0 && toRegion.regionIndex >= 0)
             {
-                if (grid.AreRegionsAdjacent(fromRegion.regionIndex, toRegion.regionIndex))
-                {
-                    return 2;
-                }
+                bool adjacent = grid.AreRegionsAdjacent(fromRegion.regionIndex, toRegion.regionIndex);
+                bool sea = grid.RequiresSeaCrossing(fromRegion.regionIndex, toRegion.regionIndex);
 
-                if (!grid.RequiresSeaCrossing(fromRegion.regionIndex, toRegion.regionIndex))
-                {
-                    return 3;
-                }
+                PlayerState fromOwner = fromRegion.ownerPlayerID != -1 ? GetPlayer(fromRegion.ownerPlayerID) : null;
+                PlayerState toOwner = toRegion.ownerPlayerID != -1 ? GetPlayer(toRegion.ownerPlayerID) : null;
+                bool friendlyTarget = fromOwner != null && toOwner != null &&
+                                      (fromOwner == toOwner || fromOwner.IsAlliedWith(toOwner));
+
+                if (adjacent && !sea && friendlyTarget)
+                    return 1; // 4. gün gönder -> 5. gün varış (0 gün)
+
+                if (!sea || adjacent)
+                    return 2; // 4. gün gönder -> 5. gün yolda -> 6. gün savaş (1 gün)
 
                 float dist = fromRegion.GetDistanceTo(toRegion);
-                return Mathf.Clamp(Mathf.RoundToInt(4f + Mathf.InverseLerp(2.5f, 11.5f, dist) * 2f), 4, 6);
+                return dist >= 7.5f ? 3 : 2; // En uzak yerler en fazla 2 gün (3 tik)
             }
 
             float fallbackDist = fromRegion.GetDistanceTo(toRegion);
-            return Mathf.Clamp(Mathf.RoundToInt(2f + fallbackDist * 0.35f), 2, 6);
+            return fallbackDist >= 7.5f ? 3 : 2;
         }
 
         public void ExecuteEndPlanningAuthoritative()
@@ -1683,6 +2227,7 @@ namespace ConquerorOfDimension.Managers
 
             if (PendingBattles.Count > 0)
             {
+                NotebookSoundFX.PlayBattleAlert();
                 SetPhase(GamePhase.BattleResolution);
                 if (battleRoutine != null) StopCoroutine(battleRoutine);
                 battleRoutine = StartCoroutine(RunBattleQueueRoutine());
@@ -1738,6 +2283,32 @@ namespace ConquerorOfDimension.Managers
 
                     EnqueueArrivalActionForRegion(player, army, targetRegion);
                 }
+
+                // Donanma seferlerini ilerlet
+                for (int f = 0; f < player.fleets.Count; f++)
+                {
+                    Fleet fleet = player.fleets[f];
+                    if (fleet == null || !fleet.isSailing || !fleet.HasAliveShips()) continue;
+                    if (!fleet.AdvanceSailDay()) continue;
+
+                    SettlementInstance targetHarbor = FindSettlementById(fleet.targetHarborId);
+                    Region targetReg = GetRegionById(fleet.currentRegionId);
+                    if (targetHarbor == null || targetReg == null) continue;
+
+                    if (targetHarbor.ownerPlayerId == player.playerId)
+                    {
+                        fleet.originHarborId = targetHarbor.settlementId;
+                        continue;
+                    }
+
+                    PendingBattles.Enqueue(new PendingBattleOrder
+                    {
+                        isNavalBattle = true,
+                        attackerFleet = fleet,
+                        targetRegion = targetReg,
+                        targetSettlement = targetHarbor
+                    });
+                }
             }
         }
 
@@ -1745,35 +2316,89 @@ namespace ConquerorOfDimension.Managers
         {
             if (player == null || army == null || targetRegion == null || !army.HasAliveUnits()) return;
 
-            if (targetRegion.ownerPlayerID == player.playerId && targetRegion.Settlements.Count > 0)
+            SettlementInstance targetSettlement = !string.IsNullOrEmpty(army.targetSettlementId)
+                ? FindSettlementById(army.targetSettlementId)
+                : null;
+            if (targetSettlement != null && targetSettlement.regionId != targetRegion.regionId)
+                targetSettlement = null;
+
+            if (targetSettlement == null)
             {
-                TransferArmyToSettlementGarrison(army, targetRegion.Settlements[0]);
+                // Öncelik: düşman yerleşkesi, yoksa ilk yerleşke
+                for (int i = 0; i < targetRegion.Settlements.Count; i++)
+                {
+                    SettlementInstance s = targetRegion.Settlements[i];
+                    if (s == null) continue;
+                    PlayerState sOwner = GetPlayer(s.ownerPlayerId);
+                    if (s.ownerPlayerId != player.playerId && (sOwner == null || !player.IsAlliedWith(sOwner)))
+                    {
+                        targetSettlement = s;
+                        break;
+                    }
+                }
+                if (targetSettlement == null && targetRegion.Settlements.Count > 0)
+                    targetSettlement = targetRegion.Settlements[0];
+            }
+
+            // Bölgede hiç yerleşke yoksa doğrudan bölgeyi ele geçir
+            if (targetSettlement == null)
+            {
+                if (targetRegion.ownerPlayerID != player.playerId)
+                {
+                    PlayerState prevOwner = targetRegion.ownerPlayerID != -1 ? GetPlayer(targetRegion.ownerPlayerID) : null;
+                    if (prevOwner != null && (player.IsAlliedWith(prevOwner) || player.HasCeasefireWith(prevOwner) || player.HasMilitaryAccessTo(prevOwner)))
+                    {
+                        ReturnArmyToOriginOrRemove(player, army);
+                        return;
+                    }
+
+                    Color newCol = DraftManager.Instance != null ? DraftManager.Instance.GetPlayerColor(player.playerId) : Color.black;
+                    targetRegion.SetOwner(player.playerId, newCol, false);
+                    CheckPlayerEliminatedIfNoRegions(prevOwner);
+                    CheckVictoryCondition();
+                }
+
+                ReturnArmyToOriginOrRemove(player, army);
                 return;
             }
 
-            if (targetRegion.ownerPlayerID != -1 && targetRegion.ownerPlayerID != player.playerId)
+            PlayerState settlementOwner = GetPlayer(targetSettlement.ownerPlayerId);
+            if (targetSettlement.ownerPlayerId == player.playerId || (settlementOwner != null && player.IsAlliedWith(settlementOwner)))
             {
-                PlayerState defender = GetPlayer(targetRegion.ownerPlayerID);
-                if (defender == null || targetRegion.Settlements.Count == 0) return;
-
-                if (player.IsAlliedWith(defender))
-                {
-                    TransferArmyToSettlementGarrison(army, targetRegion.Settlements[0]);
-                    return;
-                }
-
-                if (player.HasCeasefireWith(defender) || player.HasMilitaryAccessTo(defender))
-                {
-                    return;
-                }
-
-                PendingBattles.Enqueue(new PendingBattleOrder
-                {
-                    attackerArmy = army,
-                    targetRegion = targetRegion,
-                    targetSettlement = targetRegion.Settlements[0]
-                });
+                TransferArmyToSettlementGarrison(army, targetSettlement);
+                player.armies.Remove(army);
+                return;
             }
+
+            if (settlementOwner != null && (player.HasCeasefireWith(settlementOwner) || player.HasMilitaryAccessTo(settlementOwner)))
+            {
+                ReturnArmyToOriginOrRemove(player, army);
+                return;
+            }
+
+            PendingBattles.Enqueue(new PendingBattleOrder
+            {
+                attackerArmy = army,
+                targetRegion = targetRegion,
+                targetSettlement = targetSettlement
+            });
+        }
+
+        private void ReturnArmyToOriginOrRemove(PlayerState player, Army army)
+        {
+            if (player == null || army == null) return;
+            SettlementInstance origin = !string.IsNullOrEmpty(army.originSettlementId)
+                ? FindSettlementById(army.originSettlementId)
+                : null;
+            if (origin != null && origin.ownerPlayerId == player.playerId)
+            {
+                TransferArmyToSettlementGarrison(army, origin);
+            }
+            else if (player.settlements.Count > 0)
+            {
+                TransferArmyToSettlementGarrison(army, player.settlements[0]);
+            }
+            player.armies.Remove(army);
         }
 
         private void TransferArmyToSettlementGarrison(Army army, SettlementInstance settlement)
@@ -1787,6 +2412,39 @@ namespace ConquerorOfDimension.Managers
             RefreshSettlementVisual(settlement);
         }
 
+        public void ConfirmActiveBattle(int playerId)
+        {
+            if (ActiveBattle == null) return;
+            if (playerId == ActiveBattle.attackerPlayerId) battleConfirmedAttacker = true;
+            if (playerId == ActiveBattle.defenderPlayerId) battleConfirmedDefender = true;
+        }
+
+        private IEnumerator WaitForBattleConfirmation(BattleState battle)
+        {
+            battleConfirmedAttacker = false;
+            battleConfirmedDefender = battle == null || battle.defenderPlayerId < 0;
+
+            bool isOnline = NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline;
+            if (!isOnline && battle != null)
+            {
+                // Tek oyunculu/yerel testte sadece aktif local oyuncunun onayı beklenir (diğer taraf otomatik onaylı)
+                if (localPlayerId != battle.attackerPlayerId) battleConfirmedAttacker = true;
+                if (localPlayerId != battle.defenderPlayerId) battleConfirmedDefender = true;
+            }
+
+            float wait = 5.0f;
+            while (wait > 0f && !(battleConfirmedAttacker && battleConfirmedDefender))
+            {
+                OnBattleConfirmationTick?.Invoke(battle, wait);
+                wait -= Time.deltaTime;
+                yield return null;
+            }
+
+            battleConfirmedAttacker = true;
+            battleConfirmedDefender = true;
+            OnBattleConfirmationTick?.Invoke(battle, 0f);
+        }
+
         private IEnumerator RunBattleQueueRoutine()
         {
             float stepInterval = RoomSettings.Instance != null ? RoomSettings.Instance.battleStepIntervalSeconds : 2f;
@@ -1794,6 +2452,12 @@ namespace ConquerorOfDimension.Managers
             while (PendingBattles.Count > 0)
             {
                 PendingBattleOrder order = PendingBattles.Dequeue();
+                if (order.isNavalBattle)
+                {
+                    yield return StartCoroutine(ResolveNavalBattleOrderRoutine(order, stepInterval));
+                    continue;
+                }
+
                 if (order.attackerArmy == null || !order.attackerArmy.HasAliveUnits())
                 {
                     continue;
@@ -1816,6 +2480,8 @@ namespace ConquerorOfDimension.Managers
                         new List<WallSegmentInstance> { wallProxy },
                         isWallSiegeOnly: true
                     );
+
+                    yield return StartCoroutine(WaitForBattleConfirmation(ActiveBattle));
 
                     while (ActiveBattle.outcome == BattleOutcome.Ongoing)
                     {
@@ -1842,14 +2508,45 @@ namespace ConquerorOfDimension.Managers
 
                 if (order.targetSettlement == null) continue;
 
+                // Savunan = Rakibin o bölgedeki bölge ordusu + saldırılan yerleşkenin garnizonu
+                PlayerState defOwner = GetPlayer(order.targetSettlement.ownerPlayerId);
+                Army defRegionArmy = defOwner != null ? defOwner.GetStationedArmyInRegion(order.targetRegion.regionId) : null;
+                Army combinedDefender = new Army(
+                    $"combined_def_{order.targetSettlement.settlementId}",
+                    order.targetSettlement.ownerPlayerId,
+                    defOwner != null ? defOwner.displayName : "Defense",
+                    order.targetRegion.regionId);
+
+                int initialRegionCount = defRegionArmy != null ? defRegionArmy.GetTotalSoldierCount() : 0;
+                int initialGarrisonCount = order.targetSettlement.garrison != null ? order.targetSettlement.garrison.GetTotalSoldierCount() : 0;
+
+                if (defRegionArmy != null)
+                {
+                    for (int i = 0; i < defRegionArmy.formation.Count; i++)
+                    {
+                        UnitStack st = defRegionArmy.formation[i];
+                        if (st.IsAlive) combinedDefender.AddUnits(st.definition, st.count);
+                    }
+                }
+                if (order.targetSettlement.garrison != null)
+                {
+                    for (int i = 0; i < order.targetSettlement.garrison.formation.Count; i++)
+                    {
+                        UnitStack st = order.targetSettlement.garrison.formation[i];
+                        if (st.IsAlive) combinedDefender.AddUnits(st.definition, st.count);
+                    }
+                }
+
                 ActiveBattle = new BattleState(
                     Guid.NewGuid().ToString("N"),
                     order.targetRegion.regionId,
                     order.targetSettlement.settlementId,
                     order.attackerArmy,
-                    order.targetSettlement.garrison,
+                    combinedDefender,
                     order.targetSettlement.walls
                 );
+
+                yield return StartCoroutine(WaitForBattleConfirmation(ActiveBattle));
 
                 while (ActiveBattle.outcome == BattleOutcome.Ongoing)
                 {
@@ -1859,12 +2556,161 @@ namespace ConquerorOfDimension.Managers
                     OnBattleStepExecuted?.Invoke(ActiveBattle, report);
                 }
 
+                // Savaş sonrası hayatta kalan savunmacıları bölge ordusu ve garnizona geri dağıt
+                if (ActiveBattle.outcome == BattleOutcome.AttackerWon)
+                {
+                    if (defRegionArmy != null)
+                    {
+                        defRegionArmy.formation.Clear();
+                        defOwner?.armies.Remove(defRegionArmy);
+                    }
+                    order.targetSettlement.garrison?.formation.Clear();
+                }
+                else
+                {
+                    int totalSurviving = combinedDefender.GetTotalSoldierCount();
+                    int totalInitial = Mathf.Max(1, initialRegionCount + initialGarrisonCount);
+                    if (defRegionArmy != null)
+                    {
+                        float regRatio = (float)initialRegionCount / totalInitial;
+                        int regKeep = Mathf.RoundToInt(totalSurviving * regRatio);
+                        DistributeSurvivorsToArmy(combinedDefender, defRegionArmy, regKeep);
+                        if (!defRegionArmy.HasAliveUnits()) defOwner?.armies.Remove(defRegionArmy);
+                    }
+                    if (order.targetSettlement.garrison != null)
+                    {
+                        DistributeSurvivorsToArmy(combinedDefender, order.targetSettlement.garrison, int.MaxValue);
+                    }
+                }
+
                 ResolveBattleOutcome(ActiveBattle, order);
                 OnBattleCompleted?.Invoke(ActiveBattle);
                 ActiveBattle = null;
             }
 
             FinalizeDayAndStartNext();
+        }
+
+        private IEnumerator ResolveNavalBattleOrderRoutine(PendingBattleOrder order, float stepInterval)
+        {
+            if (order == null || order.attackerFleet == null || !order.attackerFleet.HasAliveShips() || order.targetSettlement == null)
+                yield break;
+
+            Fleet atkFleet = order.attackerFleet;
+            PlayerState atkPlayer = GetPlayer(atkFleet.ownerPlayerId);
+            PlayerState defPlayer = GetPlayer(order.targetSettlement.ownerPlayerId);
+            Fleet defFleet = defPlayer != null ? defPlayer.GetStationedFleetAtHarbor(order.targetSettlement.settlementId) : null;
+
+            int initAtkShips = atkFleet.GetTotalShipCount();
+            int initDefShips = defFleet != null ? defFleet.GetTotalShipCount() : 0;
+            int harborDefHp = 120;
+            int harborDefDmg = 12;
+
+            yield return new WaitForSeconds(Mathf.Min(1.5f, stepInterval));
+
+            int safety = 0;
+            while (atkFleet.HasAliveShips() && ((defFleet != null && defFleet.HasAliveShips()) || harborDefHp > 0) && safety < 50)
+            {
+                safety++;
+                int atkDmg = atkFleet.GetTotalDamage();
+                int defDmg = (defFleet != null && defFleet.HasAliveShips() ? defFleet.GetTotalDamage() : 0) + (harborDefHp > 0 ? harborDefDmg : 0);
+
+                // Saldıran donanma hasar uygular
+                int remAtk = atkDmg;
+                if (defFleet != null && defFleet.HasAliveShips())
+                {
+                    for (int i = 0; i < defFleet.ships.Count && remAtk > 0; i++)
+                    {
+                        if (defFleet.ships[i].IsAlive) remAtk -= defFleet.ships[i].ApplyDamage(remAtk);
+                    }
+                }
+                if (remAtk > 0 && harborDefHp > 0)
+                {
+                    harborDefHp = Mathf.Max(0, harborDefHp - remAtk);
+                }
+
+                // Savunan donanma & liman hasar uygular
+                int remDef = defDmg;
+                for (int i = 0; i < atkFleet.ships.Count && remDef > 0; i++)
+                {
+                    if (atkFleet.ships[i].IsAlive) remDef -= atkFleet.ships[i].ApplyDamage(remDef);
+                }
+
+                yield return new WaitForSeconds(0.25f);
+            }
+
+            bool atkWon = atkFleet.HasAliveShips() && (defFleet == null || !defFleet.HasAliveShips()) && harborDefHp <= 0;
+            int endAtkShips = atkFleet.GetTotalShipCount();
+            int endDefShips = defFleet != null ? defFleet.GetTotalShipCount() : 0;
+
+            if (atkWon)
+            {
+                if (defFleet != null)
+                {
+                    defFleet.ships.Clear();
+                    defPlayer?.fleets.Remove(defFleet);
+                }
+
+                if (defPlayer != null) defPlayer.settlements.Remove(order.targetSettlement);
+                if (atkPlayer != null && !atkPlayer.settlements.Contains(order.targetSettlement))
+                    atkPlayer.settlements.Add(order.targetSettlement);
+
+                order.targetSettlement.TransferOwnership(atkFleet.ownerPlayerId);
+                atkFleet.originHarborId = order.targetSettlement.settlementId;
+                atkFleet.currentRegionId = order.targetRegion.regionId;
+                atkFleet.targetHarborId = string.Empty;
+                atkFleet.targetRegionId = string.Empty;
+
+                if (atkPlayer != null) atkPlayer.battlesWon++;
+                RefreshSettlementVisual(order.targetSettlement);
+                RefreshAllMapShipVisuals();
+            }
+            else
+            {
+                atkFleet.ships.Clear();
+                atkPlayer?.fleets.Remove(atkFleet);
+                if (defPlayer != null) defPlayer.battlesWon++;
+            }
+
+            BattleHistoryEntry entry = new BattleHistoryEntry
+            {
+                dayNumber = currentDay,
+                regionId = order.targetRegion.regionId,
+                regionName = order.targetRegion.regionName,
+                settlementName = L.T("Harbor (Naval Battle)", "Liman (Deniz Savaşı)"),
+                attackerPlayerId = atkFleet.ownerPlayerId,
+                defenderPlayerId = defPlayer != null ? defPlayer.playerId : -1,
+                initialAttackerTroops = initAtkShips,
+                initialDefenderTroops = initDefShips,
+                attackerLost = Mathf.Max(0, initAtkShips - endAtkShips),
+                defenderLost = Mathf.Max(0, initDefShips - endDefShips),
+                winnerPlayerId = atkWon ? atkFleet.ownerPlayerId : (defPlayer != null ? defPlayer.playerId : -1)
+            };
+            BattleHistory.Insert(0, entry);
+            OnPostBattleReportReady?.Invoke(entry);
+            CheckVictoryCondition();
+        }
+
+        private static void DistributeSurvivorsToArmy(Army sourcePool, Army dest, int maxTake)
+        {
+            if (dest == null) return;
+            dest.formation.Clear();
+            if (sourcePool == null || maxTake <= 0) return;
+
+            int taken = 0;
+            for (int i = 0; i < sourcePool.formation.Count && taken < maxTake; i++)
+            {
+                UnitStack st = sourcePool.formation[i];
+                if (!st.IsAlive) continue;
+                int take = Mathf.Min(st.count, maxTake - taken);
+                if (take > 0)
+                {
+                    dest.AddUnits(st.definition, take);
+                    st.count -= take;
+                    if (st.count <= 0) st.frontUnitRemainingHp = 0;
+                    taken += take;
+                }
+            }
         }
 
         private void ResolveBattleOutcome(BattleState battle, PendingBattleOrder order)
@@ -1893,6 +2739,10 @@ namespace ConquerorOfDimension.Managers
             {
                 PlayerState oldOwner = GetPlayer(order.targetSettlement.ownerPlayerId);
                 PlayerState newOwner = GetPlayer(battle.attackerPlayerId);
+                bool wasCapital = order.targetSettlement.definition != null &&
+                                  order.targetSettlement.definition.settlementType == SettlementType.Capital;
+
+                if (newOwner != null) newOwner.battlesWon++;
 
                 // Ganimet paylaşımı (%25 depo ganimeti + ele geçirilen binalar)
                 if (oldOwner != null && newOwner != null)
@@ -1922,17 +2772,190 @@ namespace ConquerorOfDimension.Managers
                 }
 
                 order.targetSettlement.TransferOwnership(battle.attackerPlayerId);
+
+                // Kazanan orduyu ele geçirilen bölgede tut (Ordu > Ordu sekmesinde ve haritada kalsın)
+                if (order.attackerArmy != null)
+                {
+                    order.attackerArmy.currentRegionId = order.targetRegion.regionId;
+                    order.attackerArmy.originSettlementId = order.targetSettlement.settlementId;
+                    order.attackerArmy.targetRegionId = string.Empty;
+                    order.attackerArmy.targetSettlementId = string.Empty;
+                    order.attackerArmy.isMarching = false;
+                    order.attackerArmy.remainingTravelDays = 0;
+                    if (newOwner != null && !newOwner.armies.Contains(order.attackerArmy) && order.attackerArmy.HasAliveUnits())
+                    {
+                        newOwner.armies.Add(order.attackerArmy);
+                    }
+                }
+
+                // Bölgede başka düşman yerleşkesi kalmadıysa tüm bölgeyi de ele geçir (tek tek tüm şehir/yerleşkeler alınmalı)
+                bool hasRemainingEnemySettlement = false;
+                for (int i = 0; i < order.targetRegion.Settlements.Count; i++)
+                {
+                    SettlementInstance s = order.targetRegion.Settlements[i];
+                    if (s == null || s == order.targetSettlement) continue;
+                    PlayerState sOwner = GetPlayer(s.ownerPlayerId);
+                    bool isEnemy = s.ownerPlayerId != battle.attackerPlayerId && (newOwner == null || sOwner == null || !newOwner.IsAlliedWith(sOwner));
+                    if (isEnemy)
+                    {
+                        hasRemainingEnemySettlement = true;
+                        break;
+                    }
+                }
+
                 Color newCol = DraftManager.Instance != null ? DraftManager.Instance.GetPlayerColor(battle.attackerPlayerId) : Color.black;
-                order.targetRegion.SetOwner(
-                    battle.attackerPlayerId,
-                    newCol,
-                    order.targetSettlement.definition != null && order.targetSettlement.definition.settlementType == SettlementType.Capital
-                );
+                if (!hasRemainingEnemySettlement)
+                {
+                    order.targetRegion.SetOwner(
+                        battle.attackerPlayerId,
+                        newCol,
+                        wasCapital
+                    );
+                }
                 RefreshSettlementVisual(order.targetSettlement);
+
+                // Başkent kaybedildiyse: başka Kale veya Şehir varsa devret, yoksa oyuncu direkt yenilir
+                if (wasCapital && oldOwner != null)
+                {
+                    SettlementInstance successor = FindCapitalSuccessor(oldOwner);
+                    if (successor != null)
+                    {
+                        SettlementDefinitionSO capDef = catalog != null ? catalog.GetSettlement(SettlementType.Capital) : null;
+                        if (capDef != null) successor.definition = capDef;
+                        Region succReg = GetRegionById(successor.regionId);
+                        if (succReg != null) succReg.isCapital = true;
+                        RefreshSettlementVisual(successor);
+                    }
+                    else
+                    {
+                        EliminatePlayer(oldOwner, newOwner);
+                    }
+                }
+                else
+                {
+                    CheckPlayerEliminatedIfNoRegions(oldOwner);
+                }
+            }
+            else
+            {
+                PlayerState atkOwner = GetPlayer(battle.attackerPlayerId);
+                PlayerState defOwner = GetPlayer(battle.defenderPlayerId);
+                if (defOwner != null) defOwner.battlesWon++;
+                if (order.attackerArmy != null)
+                {
+                    order.attackerArmy.formation.Clear();
+                    atkOwner?.armies.Remove(order.attackerArmy);
+                }
             }
 
             BattleHistory.Insert(0, entry);
             OnPostBattleReportReady?.Invoke(entry);
+            CheckVictoryCondition();
+        }
+
+        private SettlementInstance FindCapitalSuccessor(PlayerState player)
+        {
+            if (player == null) return null;
+            SettlementInstance fortressFallback = null;
+            for (int i = 0; i < player.settlements.Count; i++)
+            {
+                SettlementInstance s = player.settlements[i];
+                if (s == null || s.definition == null) continue;
+                if (s.definition.settlementType == SettlementType.City) return s;
+                if (s.definition.settlementType == SettlementType.Fortress && fortressFallback == null)
+                    fortressFallback = s;
+            }
+            return fortressFallback;
+        }
+
+        private void EliminatePlayer(PlayerState loser, PlayerState conqueror)
+        {
+            if (loser == null || !loser.isAlive) return;
+            loser.isAlive = false;
+
+            if (conqueror != null)
+            {
+                Color conqCol = DraftManager.Instance != null ? DraftManager.Instance.GetPlayerColor(conqueror.playerId) : Color.black;
+
+                for (int i = loser.settlements.Count - 1; i >= 0; i--)
+                {
+                    SettlementInstance s = loser.settlements[i];
+                    if (s == null) continue;
+                    s.TransferOwnership(conqueror.playerId);
+                    if (!conqueror.settlements.Contains(s)) conqueror.settlements.Add(s);
+                    RefreshSettlementVisual(s);
+                }
+                loser.settlements.Clear();
+
+                for (int i = 0; i < allRegions.Count; i++)
+                {
+                    if (allRegions[i] != null && allRegions[i].ownerPlayerID == loser.playerId)
+                    {
+                        allRegions[i].SetOwner(conqueror.playerId, conqCol, false);
+                    }
+                }
+            }
+
+            loser.armies.Clear();
+            OnPlayerDefeated?.Invoke(loser);
+            OnWorldStateChanged?.Invoke();
+        }
+
+        private void CheckPlayerEliminatedIfNoRegions(PlayerState player)
+        {
+            if (player == null || !player.isAlive) return;
+            if (GetRegionsOwnedBy(player.playerId).Count == 0 && player.settlements.Count == 0)
+            {
+                player.isAlive = false;
+                player.armies.Clear();
+                OnPlayerDefeated?.Invoke(player);
+            }
+        }
+
+        private void CheckVictoryCondition()
+        {
+            if (currentPhase == GamePhase.GameOver || allRegions.Count == 0) return;
+
+            int winnerId = -1;
+            int totalRegions = allRegions.Count;
+
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (GetRegionsOwnedBy(Players[i].playerId).Count >= totalRegions)
+                {
+                    winnerId = Players[i].playerId;
+                    break;
+                }
+            }
+
+            if (winnerId < 0)
+            {
+                int aliveWithRegions = 0;
+                int lastAliveId = -1;
+                for (int i = 0; i < Players.Count; i++)
+                {
+                    if (Players[i].isAlive && GetRegionsOwnedBy(Players[i].playerId).Count > 0)
+                    {
+                        aliveWithRegions++;
+                        lastAliveId = Players[i].playerId;
+                    }
+                }
+                if (aliveWithRegions == 1)
+                {
+                    winnerId = lastAliveId;
+                }
+            }
+
+            if (winnerId >= 0)
+            {
+                WinnerPlayerId = winnerId;
+                for (int i = 0; i < Players.Count; i++)
+                {
+                    Players[i].RecordDailySnapshot(currentDay);
+                }
+                SetPhase(GamePhase.GameOver);
+                OnGameOver?.Invoke(winnerId);
+            }
         }
 
         private void RefreshSettlementVisual(SettlementInstance settlement)
@@ -1984,7 +3007,32 @@ namespace ConquerorOfDimension.Managers
             {
                 if (!Players[i].isAlive) continue;
                 Players[i].ProcessEndOfDay(workerFood, soldierFood, out _, out _);
+
+                // Garnizon Günlük Milis Üretimi (Sadece Şehir, Başkent ve Kale)
+                UnitDefinitionSO militiaDef = GetOrCreateMilitiaDefinition();
+                for (int s = 0; s < Players[i].settlements.Count; s++)
+                {
+                    SettlementInstance st = Players[i].settlements[s];
+                    if (st == null || !st.CanProduceMilitia() || st.dailyMilitiaProduction <= 0) continue;
+                    int producedCount = 0;
+                    for (int m = 0; m < st.dailyMilitiaProduction; m++)
+                    {
+                        if (Players[i].resources.TrySpend(SettlementInstance.MilitiaCost))
+                        {
+                            producedCount++;
+                        }
+                        else break;
+                    }
+                    if (producedCount > 0 && st.garrison != null)
+                    {
+                        st.garrison.AddUnits(militiaDef, producedCount);
+                    }
+                }
+
+                Players[i].RecordDailySnapshot(currentDay);
             }
+
+            if (currentPhase == GamePhase.GameOver) return;
 
             currentDay++;
             OnDayChanged?.Invoke(currentDay);

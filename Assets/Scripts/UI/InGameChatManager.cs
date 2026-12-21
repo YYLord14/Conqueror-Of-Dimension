@@ -89,7 +89,7 @@ namespace ConquerorOfDimension.UI
 
             if (Input.GetKeyDown(KeyCode.Escape))
             {
-                CloseChatInput();
+                CloseChatInput(true);
                 return;
             }
 
@@ -109,16 +109,16 @@ namespace ConquerorOfDimension.UI
             chatRoot.offsetMin = Vector2.zero;
             chatRoot.offsetMax = Vector2.zero;
 
-            messagesBox = NotebookUITheme.CreatePanel("ChatMessages", chatRoot, new Color(0.97f, 0.96f, 0.92f, 0.92f), true, true);
+            messagesBox = NotebookUITheme.CreatePanel("ChatMessages", chatRoot, new Color(0f, 0f, 0f, 0f), false, false);
             messagesBox.anchorMin = new Vector2(0f, 0.24f);
             messagesBox.anchorMax = new Vector2(1f, 1f);
             messagesBox.offsetMin = Vector2.zero;
             messagesBox.offsetMax = Vector2.zero;
 
-            messagesText = NotebookUITheme.CreateText("MsgTxt", messagesBox, "", 14f, TextAlignmentOptions.BottomLeft, NotebookUITheme.InkBlack);
+            messagesText = NotebookUITheme.CreateText("MsgTxt", messagesBox, "", 14.5f, TextAlignmentOptions.BottomLeft, NotebookUITheme.InkBlack, FontStyles.Bold);
             NotebookUITheme.StretchFull(messagesText.rectTransform, 8f);
 
-            inputRow = NotebookUITheme.CreatePanel("ChatInputRow", chatRoot, NotebookUITheme.PaperWhite, true, true);
+            inputRow = NotebookUITheme.CreatePanel("ChatInputRow", chatRoot, new Color(0.97f, 0.96f, 0.92f, 0.65f), true, false);
             inputRow.anchorMin = new Vector2(0f, 0f);
             inputRow.anchorMax = new Vector2(1f, 0.22f);
             inputRow.offsetMin = Vector2.zero;
@@ -159,11 +159,19 @@ namespace ConquerorOfDimension.UI
             chatInput.ActivateInputField();
         }
 
-        private void CloseChatInput()
+        private void CloseChatInput(bool hideMessagesImmediately = true)
         {
             isInputOpen = false;
             inputRow.gameObject.SetActive(false);
-            collapseTimer = 5f;
+            if (hideMessagesImmediately && messagesBox != null)
+            {
+                messagesBox.gameObject.SetActive(false);
+                collapseTimer = 0f;
+            }
+            else
+            {
+                collapseTimer = 4f;
+            }
         }
 
         private void ToggleChannel()
@@ -192,7 +200,7 @@ namespace ConquerorOfDimension.UI
             string msg = chatInput.text.Trim();
             if (string.IsNullOrEmpty(msg))
             {
-                CloseChatInput();
+                CloseChatInput(true);
                 return;
             }
 
@@ -214,7 +222,7 @@ namespace ConquerorOfDimension.UI
             }
 
             chatInput.text = string.Empty;
-            CloseChatInput();
+            CloseChatInput(false);
         }
 
         public void ReceiveNetworkChat(int senderPlayerId, bool teamOnly, string message)

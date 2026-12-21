@@ -83,5 +83,24 @@ namespace ConquerorOfDimension
         {
             return $"Odun: {wood} | Yemek: {food} | Taş: {stone} | Demir: {iron} | Altın: {gold}";
         }
+
+        /// <summary>
+        /// Harcanan kaynağın yarısını 5'in katına aşağı yuvarlayarak iade eder.
+        /// Örn: 5 -> 0, 15 -> 5, 45 -> 20, 10 -> 5, 20 -> 10.
+        /// </summary>
+        public static int HalfFloorTo5(int amount)
+        {
+            return amount >= 10 ? (amount / 10) * 5 : 0;
+        }
+
+        public ResourceBundle GetHalfRefundRoundedDownTo5()
+        {
+            return new ResourceBundle(
+                HalfFloorTo5(wood),
+                HalfFloorTo5(food),
+                HalfFloorTo5(stone),
+                HalfFloorTo5(iron),
+                HalfFloorTo5(gold));
+        }
     }
 }

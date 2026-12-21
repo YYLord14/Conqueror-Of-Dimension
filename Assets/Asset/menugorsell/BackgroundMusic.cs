@@ -11,6 +11,8 @@ public class BackgroundMusic : MonoBehaviour
     private float volume = 0.6f;
     private bool isMuted = false;
 
+    private bool musicStarted = false;
+
     public float Volume => volume;
     public bool IsMuted => isMuted;
 
@@ -21,12 +23,29 @@ public class BackgroundMusic : MonoBehaviour
             Instance = this;
             DontDestroyOnLoad(gameObject);
             audioSource = GetComponent<AudioSource>();
+            if (audioSource != null)
+            {
+                audioSource.playOnAwake = false;
+                audioSource.Stop();
+            }
             LoadSettings();
             ApplyAudioSettings();
         }
         else
         {
             Destroy(gameObject);
+        }
+    }
+
+    public void StartMusicIfNotPlaying()
+    {
+        musicStarted = true;
+        if (audioSource == null) audioSource = GetComponent<AudioSource>();
+        if (audioSource == null || audioSource.clip == null) return;
+        ApplyAudioSettings();
+        if (!audioSource.isPlaying)
+        {
+            audioSource.Play();
         }
     }
 
@@ -65,7 +84,7 @@ public class BackgroundMusic : MonoBehaviour
         audioSource.loop = true;
         audioSource.volume = volume;
         audioSource.mute = isMuted;
-        if (audioSource.clip != null && !audioSource.isPlaying)
+        if (musicStarted && audioSource.clip != null && !audioSource.isPlaying)
         {
             audioSource.Play();
         }

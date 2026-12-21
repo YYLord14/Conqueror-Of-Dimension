@@ -11,7 +11,8 @@ public class RoomSettings : MonoBehaviour
     public string allianceType = "Herkes Tek (FFA)";
     public AllianceMode allianceMode = AllianceMode.FreeForAll;
     public bool allowBetrayal = false;
-    public int dayDurationInSeconds = 300; // Varsayılan 5 dk (host ayarlayabilir)
+    public int firstDayDurationInSeconds = 360; // İlk gün varsayılan 6 dk
+    public int dayDurationInSeconds = 180;      // Kalan günler varsayılan 3 dk
 
     [Header("Harita ve Draft Ayarları")]
     public MapPreset selectedMapPreset = MapPreset.TwinContinents16;
@@ -28,6 +29,23 @@ public class RoomSettings : MonoBehaviour
 
     [Header("Oda Bilgisi")]
     public string roomCode = "";
+    public int[] playerColorIndices = { 0, 1, 2, 3, 4, 5, 6, 7 };
+    public int[] playerTeamIds = { 0, 1, 0, 1, 0, 1, 0, 1 };
+    public string[] playerNames = new string[8];
+
+    public static readonly Color[] PlayerColorPalette =
+    {
+        new Color(0.82f, 0.14f, 0.16f, 1f), // Kırmızı
+        new Color(0.12f, 0.35f, 0.80f, 1f), // Mavi
+        new Color(0.12f, 0.56f, 0.24f, 1f), // Yeşil
+        new Color(0.78f, 0.48f, 0.06f, 1f), // Turuncu
+        new Color(0.52f, 0.16f, 0.70f, 1f), // Mor
+        new Color(0.06f, 0.55f, 0.58f, 1f), // Turkuaz
+        new Color(0.48f, 0.25f, 0.14f, 1f), // Kahverengi
+        new Color(0.24f, 0.24f, 0.27f, 1f), // Koyu Gri
+        new Color(0.92f, 0.78f, 0.08f, 1f), // Sarı
+        new Color(0.90f, 0.34f, 0.62f, 1f)  // Pembe
+    };
 
     private void Awake()
     {
@@ -56,7 +74,79 @@ public class RoomSettings : MonoBehaviour
         return roomCode;
     }
 
+    public bool IsTeamMode()
+    {
+        return allianceMode != AllianceMode.FreeForAll && allianceMode != AllianceMode.Teams1v1;
+    }
+
+    public int GetMaxTeamCount()
+    {
+        switch (allianceMode)
+        {
+            case AllianceMode.Teams2v2v2: return 3;
+            case AllianceMode.Teams2v2:
+            case AllianceMode.Teams3v3:
+            case AllianceMode.Teams4v4: return 2;
+            default: return 1;
+        }
+    }
+
+    public static string GetColorDisplayName(int colorIdx)
+    {
+        switch (Mathf.Abs(colorIdx) % PlayerColorPalette.Length)
+        {
+            case 0: return L.T("Red", "Kırmızı");
+            case 1: return L.T("Blue", "Mavi");
+            case 2: return L.T("Green", "Yeşil");
+            case 3: return L.T("Orange", "Turuncu");
+            case 4: return L.T("Purple", "Mor");
+            case 5: return L.T("Cyan", "Turkuaz");
+            case 6: return L.T("Brown", "Kahverengi");
+            case 7: return L.T("Dark Gray", "Koyu Gri");
+            case 8: return L.T("Yellow", "Sarı");
+            default: return L.T("Pink", "Pembe");
+        }
+    }
+
+    public Color GetPlayerColor(int playerIndex)
+    {
+        int slot = Mathf.Clamp(playerIndex, 0, playerColorIndices.Length - 1);
+        int paletteIdx = Mathf.Abs(playerColorIndices[slot]) % PlayerColorPalette.Length;
+        return PlayerColorPalette[paletteIdx];
+    }
+
+    public string GetPlayerName(int playerIndex)
+    {
+        int slot = Mathf.Clamp(playerIndex, 0, 7);
+        if (playerNames != null && slot < playerNames.Length && !string.IsNullOrWhiteSpace(playerNames[slot]))
+            return playerNames[slot].Trim();
+
+        if (slot == 0)
+        {
+            string saved = PlayerPrefs.GetString("COD_PlayerName", "");
+            if (!string.IsNullOrWhiteSpace(saved)) return saved.Trim();
+        }
+
+        return L.T($"Player {slot + 1}", $"Oyuncu {slot + 1}");
+    }
+
+    public void ResetDefaultTeamsAndColors()
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            playerColorIndices[i] = i;
+            playerTeamIds[i] = GetDefaultTeamIdForPlayer(i);
+        }
+    }
+
     public int GetTeamIdForPlayer(int playerIndex)
+    {
+        if (!IsTeamMode()) return playerIndex;
+        int slot = Mathf.Clamp(playerIndex, 0, playerTeamIds.Length - 1);
+        return Mathf.Clamp(playerTeamIds[slot], 0, Mathf.Max(0, GetMaxTeamCount() - 1));
+    }
+
+    public int GetDefaultTeamIdForPlayer(int playerIndex)
     {
         switch (allianceMode)
         {

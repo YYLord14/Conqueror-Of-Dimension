@@ -16,9 +16,21 @@ namespace ConquerorOfDimension.Visuals
         private static Sprite bridgeVertSprite;
 
         private static readonly Dictionary<string, Sprite> militaryShipCache = new Dictionary<string, Sprite>();
+        private static readonly Dictionary<ResourceType, Sprite> resourceIconCache = new Dictionary<ResourceType, Sprite>();
         private static Sprite fishingBoatSprite;
         private static Sprite fishingShipSprite;
         private static Sprite whalingShipSprite;
+        private static Sprite detailedCapitalFrontSprite;
+
+        public static Sprite GetResourceIconSprite(ResourceType res)
+        {
+            if (resourceIconCache.TryGetValue(res, out Sprite cached) && cached != null)
+                return cached;
+
+            Sprite sp = BuildResourceIconSprite(res);
+            resourceIconCache[res] = sp;
+            return sp;
+        }
 
         public static Sprite GetSettlementSprite(SettlementType type, bool rotated = false)
         {
@@ -434,6 +446,204 @@ namespace ConquerorOfDimension.Visuals
             tex.SetPixels32(buf);
             tex.Apply(false);
             return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), ppu);
+        }
+
+        // 5 Kaynak Sembolü (16x16 Pixel-Art): Odun, Buğday(Yemek), Taş, Demir, Altın
+        private static Sprite BuildResourceIconSprite(ResourceType res)
+        {
+            const int s = 16;
+            Color32[] buf = CreateClearBuffer(s, s);
+            Color32 outline = new Color32(28, 24, 22, 255);
+
+            switch (res)
+            {
+                case ResourceType.Wood:
+                {
+                    // Kütük / Odun
+                    Color32 barkDk = new Color32(96, 56, 28, 255);
+                    Color32 barkMd = new Color32(142, 88, 44, 255);
+                    Color32 cutWood = new Color32(218, 178, 122, 255);
+                    FillRect(buf, s, s, 2, 4, 12, 8, outline);
+                    FillRect(buf, s, s, 3, 5, 10, 6, barkMd);
+                    FillRect(buf, s, s, 3, 5, 10, 2, barkDk);
+                    // Kütük kesit halkası (sağ uç)
+                    FillRect(buf, s, s, 10, 5, 3, 6, cutWood);
+                    SetPx(buf, s, s, 11, 8, barkDk);
+                    // Üst küçük kütük
+                    FillRect(buf, s, s, 4, 11, 8, 3, outline);
+                    FillRect(buf, s, s, 5, 12, 6, 1, barkMd);
+                    break;
+                }
+                case ResourceType.Food:
+                {
+                    // Altın sarısı Buğday başağı (Yemek sembolü)
+                    Color32 stalk = new Color32(168, 134, 46, 255);
+                    Color32 grain = new Color32(242, 198, 64, 255);
+                    Color32 grainHi = new Color32(254, 228, 118, 255);
+                    // Çapraz sap
+                    for (int i = 2; i < 12; i++) SetPx(buf, s, s, i, i, stalk);
+                    // Başak taneleri
+                    for (int i = 6; i <= 13; i += 2)
+                    {
+                        FillRect(buf, s, s, i - 1, i, 2, 2, outline);
+                        FillRect(buf, s, s, i, i - 1, 2, 2, outline);
+                        SetPx(buf, s, s, i - 1, i + 1, grainHi);
+                        SetPx(buf, s, s, i, i, grain);
+                        SetPx(buf, s, s, i + 1, i - 1, grain);
+                    }
+                    break;
+                }
+                case ResourceType.Stone:
+                {
+                    // Taş bloğu / kaya
+                    Color32 stDk = new Color32(84, 88, 96, 255);
+                    Color32 stMd = new Color32(138, 142, 150, 255);
+                    Color32 stHi = new Color32(184, 188, 196, 255);
+                    FillRect(buf, s, s, 3, 3, 10, 9, outline);
+                    FillRect(buf, s, s, 4, 4, 8, 7, stMd);
+                    FillRect(buf, s, s, 4, 9, 8, 2, stHi);
+                    FillRect(buf, s, s, 4, 4, 8, 2, stDk);
+                    FillRect(buf, s, s, 2, 5, 2, 5, outline);
+                    FillRect(buf, s, s, 12, 4, 2, 6, outline);
+                    break;
+                }
+                case ResourceType.Iron:
+                {
+                    // Demir külçesi
+                    Color32 irDk = new Color32(66, 78, 92, 255);
+                    Color32 irMd = new Color32(126, 142, 162, 255);
+                    Color32 irHi = new Color32(198, 214, 232, 255);
+                    FillRect(buf, s, s, 2, 4, 12, 7, outline);
+                    FillRect(buf, s, s, 3, 5, 10, 5, irMd);
+                    FillRect(buf, s, s, 4, 8, 8, 2, irHi);
+                    FillRect(buf, s, s, 3, 5, 10, 1, irDk);
+                    break;
+                }
+                case ResourceType.Gold:
+                {
+                    // Parlak Altın sikke
+                    Color32 gDk = new Color32(174, 122, 18, 255);
+                    Color32 gMd = new Color32(240, 188, 42, 255);
+                    Color32 gHi = new Color32(254, 232, 118, 255);
+                    for (int dy = -5; dy <= 5; dy++)
+                    {
+                        for (int dx = -5; dx <= 5; dx++)
+                        {
+                            int d2 = dx * dx + dy * dy;
+                            if (d2 > 29) continue;
+                            Color32 col = d2 >= 21 ? outline : (d2 >= 14 ? gDk : (dx + dy > 1 ? gHi : gMd));
+                            SetPx(buf, s, s, 8 + dx, 8 + dy, col);
+                        }
+                    }
+                    FillRect(buf, s, s, 7, 6, 2, 4, gDk);
+                    break;
+                }
+            }
+            return ToPointSprite(buf, s, s, 16f);
+        }
+
+        /// <summary>
+        /// Ana menü ortasında gösterilmek üzere detaylı, büyük, önden görünüm Başkent kalesi piksel görseli.
+        /// </summary>
+        public static Sprite GetDetailedCapitalFrontSprite()
+        {
+            if (detailedCapitalFrontSprite != null) return detailedCapitalFrontSprite;
+
+            const int w = 96, h = 96;
+            Color32[] buf = CreateClearBuffer(w, h);
+
+            Color32 outline = new Color32(28, 28, 32, 255);
+            Color32 stoneDk = new Color32(128, 130, 138, 255);
+            Color32 stoneMd = new Color32(178, 180, 188, 255);
+            Color32 stoneHi = new Color32(216, 218, 224, 255);
+            Color32 roofDk = new Color32(138, 32, 32, 255);
+            Color32 roofMd = new Color32(184, 46, 46, 255);
+            Color32 roofHi = new Color32(214, 72, 68, 255);
+            Color32 gold = new Color32(236, 184, 42, 255);
+            Color32 woodDk = new Color32(92, 56, 30, 255);
+            Color32 woodMd = new Color32(134, 84, 46, 255);
+            Color32 winCol = new Color32(42, 46, 56, 255);
+            Color32 grass = new Color32(96, 148, 76, 255);
+            Color32 shadow = new Color32(68, 70, 78, 180);
+
+            // Zemin ve taş avlu
+            FillRect(buf, w, h, 4, 4, 88, 8, shadow);
+            FillRect(buf, w, h, 6, 6, 84, 6, grass);
+            FillRect(buf, w, h, 36, 6, 24, 6, stoneDk);
+
+            // Dış Sur Duvarı (önden görünüş)
+            FillRect(buf, w, h, 10, 10, 76, 24, outline);
+            FillRect(buf, w, h, 12, 12, 72, 20, stoneMd);
+            FillRect(buf, w, h, 12, 28, 72, 4, stoneHi);
+            FillRect(buf, w, h, 12, 12, 72, 3, stoneDk);
+            // Sur mazgalları
+            for (int bx = 10; bx < 84; bx += 6)
+            {
+                FillRect(buf, w, h, bx, 34, 4, 4, outline);
+                FillRect(buf, w, h, bx + 1, 34, 2, 3, stoneHi);
+            }
+
+            // Sağ ve Sol Dış Kuleler
+            void DrawTower(int tx, int ty, int tw, int th, int roofH, bool hasGoldBanner)
+            {
+                FillRect(buf, w, h, tx, ty, tw, th, outline);
+                FillRect(buf, w, h, tx + 2, ty + 2, tw - 4, th - 4, stoneMd);
+                FillRect(buf, w, h, tx + 2, ty + 2, 3, th - 4, stoneHi);
+                FillRect(buf, w, h, tx + tw - 5, ty + 2, 3, th - 4, stoneDk);
+
+                // Kule mazgal çıkıntısı
+                FillRect(buf, w, h, tx - 1, ty + th - 2, tw + 2, 5, outline);
+                FillRect(buf, w, h, tx, ty + th - 1, tw, 3, stoneHi);
+
+                // Sivri üçgen çatı
+                int cx = tx + tw / 2;
+                for (int ry = 0; ry < roofH; ry++)
+                {
+                    int halfW = Mathf.Max(1, Mathf.RoundToInt((1f - (float)ry / roofH) * (tw * 0.56f)));
+                    FillRect(buf, w, h, cx - halfW - 1, ty + th + 3 + ry, halfW * 2 + 2, 1, outline);
+                    FillRect(buf, w, h, cx - halfW, ty + th + 3 + ry, halfW * 2, 1, ry > roofH / 2 ? roofHi : roofMd);
+                    if (halfW > 2) FillRect(buf, w, h, cx, ty + th + 3 + ry, halfW, 1, roofDk);
+                }
+
+                // Bayrak direği ve bayrak
+                int topY = ty + th + 3 + roofH;
+                FillRect(buf, w, h, cx, topY, 2, 10, outline);
+                FillRect(buf, w, h, cx + 2, topY + 5, 7, 4, hasGoldBanner ? gold : roofMd);
+                FillRect(buf, w, h, cx + 2, topY + 4, 7, 1, outline);
+            }
+
+            // Yan Kuleler (Sol & Sağ)
+            DrawTower(8, 10, 14, 34, 14, false);
+            DrawTower(74, 10, 14, 34, 14, false);
+
+            // İç Yan Kuleler
+            DrawTower(22, 18, 13, 38, 14, true);
+            DrawTower(61, 18, 13, 38, 14, true);
+
+            // Merkez Büyük Başkent Kalesi (Keep)
+            FillRect(buf, w, h, 34, 24, 28, 38, outline);
+            FillRect(buf, w, h, 36, 26, 24, 34, stoneHi);
+            FillRect(buf, w, h, 52, 26, 8, 34, stoneMd);
+            DrawTower(36, 24, 24, 40, 18, true);
+
+            // Pencereler
+            FillRect(buf, w, h, 13, 24, 4, 6, winCol);
+            FillRect(buf, w, h, 79, 24, 4, 6, winCol);
+            FillRect(buf, w, h, 27, 36, 3, 6, winCol);
+            FillRect(buf, w, h, 66, 36, 3, 6, winCol);
+            FillRect(buf, w, h, 42, 42, 4, 8, winCol);
+            FillRect(buf, w, h, 50, 42, 4, 8, winCol);
+            FillRect(buf, w, h, 46, 53, 4, 6, gold);
+
+            // Görkemli Kemerli Kapı
+            FillRect(buf, w, h, 40, 10, 16, 17, outline);
+            FillRect(buf, w, h, 42, 10, 12, 15, woodDk);
+            FillRect(buf, w, h, 44, 10, 8, 13, woodMd);
+            FillRect(buf, w, h, 47, 10, 2, 13, outline);
+            FillRect(buf, w, h, 41, 25, 14, 2, gold);
+
+            detailedCapitalFrontSprite = ToPointSprite(buf, w, h, 48f);
+            return detailedCapitalFrontSprite;
         }
     }
 }
