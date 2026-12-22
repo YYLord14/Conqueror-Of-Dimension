@@ -25,6 +25,17 @@ namespace ConquerorOfDimension.UI
 
         private static bool cjkFallbackInitialized = false;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void InitCJKOnLoad()
+        {
+            L.OnLanguageChanged += _ =>
+            {
+                EnsureCJKFallbackFonts();
+                RefreshAllActiveTMPTexts();
+            };
+            EnsureCJKFallbackFonts();
+        }
+
         public static void EnsureCJKFallbackFonts()
         {
             if (cjkFallbackInitialized) return;
@@ -32,48 +43,90 @@ namespace ConquerorOfDimension.UI
 
             try
             {
-                if (TMP_Settings.instance == null || TMP_Settings.fallbackFontAssets == null) return;
+                if (TMP_Settings.instance == null) return;
 
+                var added = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+
+                // 1) Önce yalnızca doğrudan .ttf dosyalarını yükle (CreateDynamicFontFromOSFont .ttc fontlarda Unity uyarısı üretir)
                 string[] paths = Font.GetPathsToOSFonts();
-                if (paths == null || paths.Length == 0) return;
-
-                string[] targets = { "malgun.ttf", "yugothr.ttc", "yugothm.ttc", "msgothic.ttc", "meiryo.ttc" };
-                for (int t = 0; t < targets.Length; t++)
+                if (paths != null && paths.Length > 0)
                 {
-                    string match = null;
-                    for (int p = 0; p < paths.Length; p++)
+                    string[] targets = { "malgun.ttf", "malgunbd.ttf" };
+                    for (int t = 0; t < targets.Length; t++)
                     {
-                        string file = System.IO.Path.GetFileName(paths[p]);
-                        if (string.Equals(file, targets[t], System.StringComparison.OrdinalIgnoreCase))
+                        string match = null;
+                        for (int p = 0; p < paths.Length; p++)
                         {
-                            match = paths[p];
-                            break;
+                            string file = System.IO.Path.GetFileName(paths[p]);
+                            if (string.Equals(file, targets[t], System.StringComparison.OrdinalIgnoreCase))
+                            {
+                                match = paths[p];
+                                break;
+                            }
                         }
-                    }
-                    if (string.IsNullOrEmpty(match)) continue;
-
-                    Font osFont = new Font(match);
-                    TMP_FontAsset fallback = TMP_FontAsset.CreateFontAsset(
-                        osFont, 36, 4, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024, AtlasPopulationMode.Dynamic);
-                    if (fallback != null)
-                    {
-                        fallback.name = $"OSFallback_{targets[t]}";
-                        if (TMP_Settings.fallbackFontAssets != null && !TMP_Settings.fallbackFontAssets.Contains(fallback))
-                            TMP_Settings.fallbackFontAssets.Add(fallback);
-
-                        if (TMP_Settings.defaultFontAsset != null)
+                        if (string.IsNullOrEmpty(match)) continue;
+                        try
                         {
-                            if (TMP_Settings.defaultFontAsset.fallbackFontAssetTable == null)
-                                TMP_Settings.defaultFontAsset.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset>();
-                            if (!TMP_Settings.defaultFontAsset.fallbackFontAssetTable.Contains(fallback))
-                                TMP_Settings.defaultFontAsset.fallbackFontAssetTable.Add(fallback);
+                            Font osFont = new Font(match);
+                            if (RegisterFallbackFont(osFont, targets[t]))
+                                added.Add(targets[t]);
                         }
+                        catch { }
                     }
                 }
+
+                // 2) Projede Assets/Resources/Fonts altında CJK .ttf varsa otomatik ekle (ör. NotoSansJP / NotoSansKR)
+                Font[] resFonts = Resources.LoadAll<Font>("Fonts");
+                if (resFonts != null)
+                {
+                    for (int i = 0; i < resFonts.Length; i++)
+                    {
+                        if (resFonts[i] == null || added.Contains(resFonts[i].name)) continue;
+                        if (RegisterFallbackFont(resFonts[i], resFonts[i].name))
+                            added.Add(resFonts[i].name);
+                    }
+                }
+
+                RefreshAllActiveTMPTexts();
             }
             catch
             {
                 // OS font fallback desteklenmiyorsa sessizce geç
+            }
+        }
+
+        private static bool RegisterFallbackFont(Font osFont, string label)
+        {
+            if (osFont == null) return false;
+            TMP_FontAsset fallback = TMP_FontAsset.CreateFontAsset(
+                osFont, 36, 4, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024, AtlasPopulationMode.Dynamic);
+            if (fallback == null) return false;
+
+            fallback.isMultiAtlasTexturesEnabled = true;
+            fallback.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            fallback.name = $"OSFallback_{label}";
+
+            if (TMP_Settings.fallbackFontAssets != null && !TMP_Settings.fallbackFontAssets.Contains(fallback))
+                TMP_Settings.fallbackFontAssets.Add(fallback);
+
+            if (TMP_Settings.defaultFontAsset != null)
+            {
+                if (TMP_Settings.defaultFontAsset.fallbackFontAssetTable == null)
+                    TMP_Settings.defaultFontAsset.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset>();
+                if (!TMP_Settings.defaultFontAsset.fallbackFontAssetTable.Contains(fallback))
+                    TMP_Settings.defaultFontAsset.fallbackFontAssetTable.Add(fallback);
+            }
+            return true;
+        }
+
+        public static void RefreshAllActiveTMPTexts()
+        {
+            TMP_Text[] texts = Resources.FindObjectsOfTypeAll<TMP_Text>();
+            for (int i = 0; i < texts.Length; i++)
+            {
+                if (texts[i] == null || !texts[i].gameObject.scene.IsValid()) continue;
+                texts[i].SetAllDirty();
+                texts[i].ForceMeshUpdate(true);
             }
         }
 
@@ -128,6 +181,10 @@ namespace ConquerorOfDimension.UI
 
             Image img = go.GetComponent<Image>();
             img.color = bgColor;
+            if (bgColor.a <= 0.02f)
+            {
+                img.raycastTarget = false;
+            }
             if (addOutline && bgColor.a >= 0.85f)
             {
                 img.sprite = NotebookTextureGenerator.GetParchmentPanelSprite();
@@ -165,6 +222,7 @@ namespace ConquerorOfDimension.UI
             tmp.color = color ?? InkBlack;
             tmp.fontStyle = style;
             tmp.enableWordWrapping = true;
+            tmp.raycastTarget = false;
             return tmp;
         }
 
@@ -194,11 +252,16 @@ namespace ConquerorOfDimension.UI
 
             Button btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
+            Navigation nav = btn.navigation;
+            nav.mode = Navigation.Mode.None;
+            btn.navigation = nav;
+
             ColorBlock colors = btn.colors;
             colors.normalColor = Color.white;
-            colors.highlightedColor = new Color(0.95f, 0.94f, 0.91f, 1f);
-            colors.pressedColor = new Color(0.80f, 0.79f, 0.75f, 1f);
-            colors.disabledColor = new Color(0.75f, 0.75f, 0.75f, 0.55f);
+            colors.highlightedColor = new Color(0.95f, 0.92f, 0.85f, 1f);
+            colors.pressedColor = new Color(0.72f, 0.66f, 0.58f, 1f);
+            colors.selectedColor = Color.white;
+            colors.disabledColor = new Color(0.75f, 0.75f, 0.75f, 0.50f);
             colors.fadeDuration = 0.08f;
             btn.colors = colors;
 
@@ -332,15 +395,17 @@ namespace ConquerorOfDimension.UI
     public class NotebookButtonFeedback : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler
     {
         private Button button;
-        private Image targetImg;
-        private Color baseColor;
         private Vector3 targetScale = Vector3.one;
 
         public void Initialize(Button btn, Image img, Color normalColor)
         {
             button = btn;
-            targetImg = img;
-            baseColor = normalColor;
+        }
+
+        private void OnDisable()
+        {
+            targetScale = Vector3.one;
+            transform.localScale = Vector3.one;
         }
 
         private void Update()
@@ -351,28 +416,24 @@ namespace ConquerorOfDimension.UI
         public void OnPointerEnter(PointerEventData eventData)
         {
             if (button != null && !button.interactable) return;
-            targetScale = new Vector3(1.025f, 1.025f, 1f);
-            if (targetImg != null && baseColor == NotebookUITheme.ButtonNormal)
-                targetImg.color = NotebookUITheme.ButtonHover;
+            targetScale = new Vector3(1.03f, 1.03f, 1f);
         }
 
         public void OnPointerExit(PointerEventData eventData)
         {
             targetScale = Vector3.one;
-            if (targetImg != null && baseColor == NotebookUITheme.ButtonNormal)
-                targetImg.color = baseColor;
         }
 
         public void OnPointerDown(PointerEventData eventData)
         {
             if (button != null && !button.interactable) return;
-            targetScale = new Vector3(0.965f, 0.965f, 1f);
+            targetScale = new Vector3(0.94f, 0.94f, 1f);
         }
 
         public void OnPointerUp(PointerEventData eventData)
         {
             if (button != null && !button.interactable) { targetScale = Vector3.one; return; }
-            targetScale = new Vector3(1.025f, 1.025f, 1f);
+            targetScale = new Vector3(1.03f, 1.03f, 1f);
         }
     }
 }

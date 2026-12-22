@@ -56,6 +56,7 @@ namespace ConquerorOfDimension.EditorTools
             AddEconomyBuilding(catalog, "lumber_hut", "Oduncu Kulübesi", new ResourceBundle(30, 0, 0, 0, 0), new ResourceBundle(15, 0, 0, 0, 0), 1);
             AddEconomyBuilding(catalog, "lumber_camp", "Oduncu Kampı", new ResourceBundle(100, 0, 0, 0, 0), new ResourceBundle(60, 0, 0, 0, 0), 1);
             AddEconomyBuilding(catalog, "sawmill", "Kereste Tezgahı", new ResourceBundle(200, 0, 0, 10, 0), new ResourceBundle(130, 0, 0, 0, 0), 2);
+            AddEconomyBuilding(catalog, "timber_camp", "Kereste Kampı", new ResourceBundle(340, 0, 0, 100, 0), new ResourceBundle(300, 0, 0, 0, 0), 5);
 
             // Ekonomi - Taş
             AddEconomyBuilding(catalog, "stone_gatherer", "Taş Toplayıcısı", new ResourceBundle(20, 0, 0, 0, 0), new ResourceBundle(0, 0, 10, 0, 0), 1);
@@ -94,16 +95,8 @@ namespace ConquerorOfDimension.EditorTools
 
             // Siyasi & Yönetim
             AddSpecialBuilding(catalog, "trade_guild", "Ticaret Locası", BuildingCategory.Political, new ResourceBundle(100, 0, 0, 0, 20), unlocksTrade: true);
-            AddSpecialBuilding(catalog, "council_hall", "Meclis Binası", BuildingCategory.Political, new ResourceBundle(150, 0, 50, 0, 0), unlocksTreaties: true);
             AddSpecialBuilding(catalog, "commander_guild", "Komutan Locası", BuildingCategory.Political, new ResourceBundle(100, 0, 0, 0, 20), unlocksCommanders: true);
             AddSpecialBuilding(catalog, "captain_guild", "Kaptan Locası", BuildingCategory.Political, new ResourceBundle(100, 0, 0, 0, 20));
-
-            // Kaynak Dönüşüm
-            AddConverterBuilding(catalog, "wood_guild", "Odun Locası", new ResourceBundle(100, 0, 0, 0, 0), ResourceType.Wood, false);
-            AddConverterBuilding(catalog, "stone_guild", "Taş Locası", new ResourceBundle(100, 0, 0, 0, 0), ResourceType.Stone, false);
-            AddConverterBuilding(catalog, "food_guild", "Yemek Locası", new ResourceBundle(100, 0, 0, 0, 0), ResourceType.Food, false);
-            AddConverterBuilding(catalog, "iron_guild", "Demir Locası", new ResourceBundle(100, 0, 0, 0, 0), ResourceType.Iron, false);
-            AddConverterBuilding(catalog, "gold_guild", "Altın Locası", new ResourceBundle(200, 0, 0, 0, 50), ResourceType.Gold, true);
         }
 
         private static void PopulateUnits(GameCatalogSO catalog)

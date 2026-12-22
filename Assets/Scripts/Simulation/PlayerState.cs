@@ -34,6 +34,7 @@ namespace ConquerorOfDimension.Simulation
         public int unlockedCommanderSlots = 1;
         public int unlockedCaptainSlots = 1;
         public int domesticConversionCount = 0;
+        public Dictionary<string, int> conversionCountByKey = new Dictionary<string, int>();
         public int battlesWon = 0;
         public ResourceBundle totalProducedResources;
         public List<DailyStatSnapshot> dailyStats = new List<DailyStatSnapshot>();
@@ -44,6 +45,31 @@ namespace ConquerorOfDimension.Simulation
         {
             if (baseAmount <= 0) return 0;
             return Mathf.RoundToInt(baseAmount * (1f + domesticConversionCount * 0.10f));
+        }
+
+        private static string ConversionKey(ResourceType src, ResourceType dst) => $"{(int)src}_{(int)dst}";
+
+        public int GetConversionCount(ResourceType src, ResourceType dst)
+        {
+            string key = ConversionKey(src, dst);
+            return conversionCountByKey.TryGetValue(key, out int c) ? c : 0;
+        }
+
+        public int GetConversionInflationTier(ResourceType src, ResourceType dst) => GetConversionCount(src, dst) / 3;
+
+        public int GetConversionInflationPercent(ResourceType src, ResourceType dst) => GetConversionInflationTier(src, dst) * 10;
+
+        public int GetInflatedOutputAmount(ResourceType src, ResourceType dst, int baseOutput)
+        {
+            if (baseOutput <= 0) return 0;
+            int tier = GetConversionInflationTier(src, dst);
+            return Mathf.Max(1, Mathf.RoundToInt(baseOutput * Mathf.Pow(0.90f, tier)));
+        }
+
+        public void IncrementConversionCount(ResourceType src, ResourceType dst)
+        {
+            string key = ConversionKey(src, dst);
+            conversionCountByKey[key] = GetConversionCount(src, dst) + 1;
         }
 
         public List<SettlementInstance> settlements = new List<SettlementInstance>();
@@ -521,6 +547,14 @@ namespace ConquerorOfDimension.Simulation
             totalProducedResources.Add(produced);
             resources.food -= foodConsumed;
             domesticConversionCount = Mathf.Max(0, domesticConversionCount - 2);
+            var keys = new List<string>(conversionCountByKey.Keys);
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string k = keys[i];
+                int next = Mathf.Max(0, conversionCountByKey[k] - 3);
+                if (next <= 0) conversionCountByKey.Remove(k);
+                else conversionCountByKey[k] = next;
+            }
             isReady = false;
         }
 

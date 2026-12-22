@@ -27,14 +27,17 @@ namespace ConquerorOfDimension.UI
     public class VictoryScreenUI : MonoBehaviour
     {
         public static VictoryScreenUI Instance { get; private set; }
+        public static bool IsOpen => Instance != null && Instance.rootPanel != null && Instance.rootPanel.gameObject.activeSelf;
 
         private RectTransform rootPanel;
         private TextMeshProUGUI titleText;
         private TextMeshProUGUI metricHeaderText;
-        private TextMeshProUGUI yAxisMaxText;
-        private TextMeshProUGUI yAxisMidText;
-        private TextMeshProUGUI xAxisText;
         private TextMeshProUGUI legendText;
+        private RectTransform yAxisContainer;
+        private RectTransform xAxisContainer;
+        private TextMeshProUGUI tutorialFinishBanner;
+        private Button mainMenuButton;
+        private TextMeshProUGUI mainMenuButtonLabel;
         private RawImage chartImage;
         private Texture2D chartTexture;
 
@@ -44,6 +47,10 @@ namespace ConquerorOfDimension.UI
 
         private const int TexWidth = 760;
         private const int TexHeight = 360;
+        private const int PlotPadLeft = 18;
+        private const int PlotPadRight = 18;
+        private const int PlotPadTop = 18;
+        private const int PlotPadBottom = 18;
 
         public static VictoryScreenUI EnsureExists()
         {
@@ -77,7 +84,28 @@ namespace ConquerorOfDimension.UI
             GamePhaseManager gpm = GamePhaseManager.Instance;
             PlayerState winner = gpm != null ? gpm.GetPlayer(winnerPlayerId) : null;
             string winnerName = winner != null ? winner.displayName : $"Player {winnerPlayerId + 1}";
-            titleText.text = L.T($"VICTORY! {winnerName} CONQUERED THE WORLD!", $"ZAFER! {winnerName} KAZANDI!");
+            bool isTutorial = RoomSettings.Instance != null && RoomSettings.Instance.isTutorialMode;
+
+            if (isTutorial)
+            {
+                titleText.text = L.T("TUTORIAL COMPLETED! GRAPH & STATS SCREEN", "ÖĞRETİCİ TAMAMLANDI! GRAFİK VE İSTATİSTİK EKRANI");
+                if (tutorialFinishBanner != null)
+                {
+                    tutorialFinishBanner.gameObject.SetActive(true);
+                    tutorialFinishBanner.text = L.T(
+                        "This graph screen compares players over the match. On the left you see days (e.g. Day 4, Day 8, Day 12) and at the bottom you see resource/score quantities on dashed grid lines. Switch tabs below to inspect each metric! Tutorial finished.",
+                        "Bu grafik ekranı maç boyunca oyuncuları karşılaştırır. Solda günler (ör. 4. Gün, 8. Gün, 12. Gün), altta ise kesik çizgiler üzerinde miktarlar yer alır. Alttaki butonlardan farklı verileri inceleyebilirsiniz. Öğretici bitti!");
+                }
+                if (mainMenuButtonLabel != null)
+                    mainMenuButtonLabel.text = L.T("Tutorial Complete - Return to Menu", "Öğretici Bitti - Ana Menüye Dön");
+            }
+            else
+            {
+                titleText.text = L.T($"VICTORY! {winnerName} CONQUERED THE WORLD!", $"ZAFER! {winnerName} KAZANDI!");
+                if (tutorialFinishBanner != null) tutorialFinishBanner.gameObject.SetActive(false);
+                if (mainMenuButtonLabel != null)
+                    mainMenuButtonLabel.text = L.T("Return to Main Menu", "Ana Menüye Dön");
+            }
 
             rootPanel.gameObject.SetActive(true);
             rootPanel.SetAsLastSibling();
@@ -103,15 +131,15 @@ namespace ConquerorOfDimension.UI
             titleText = NotebookUITheme.CreateText("VictoryTitle", hdr, "", 24f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
             NotebookUITheme.StretchFull(titleText.rectTransform, 8f);
 
-            metricHeaderText = NotebookUITheme.CreateText("MetricHeader", rootPanel, "", 17f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
-            metricHeaderText.rectTransform.anchorMin = new Vector2(0.04f, 0.83f);
+            metricHeaderText = NotebookUITheme.CreateText("MetricHeader", rootPanel, "", 16.5f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            metricHeaderText.rectTransform.anchorMin = new Vector2(0.04f, 0.835f);
             metricHeaderText.rectTransform.anchorMax = new Vector2(0.96f, 0.885f);
             metricHeaderText.rectTransform.offsetMin = Vector2.zero;
             metricHeaderText.rectTransform.offsetMax = Vector2.zero;
 
             RectTransform chartBox = NotebookUITheme.CreatePanel("ChartBox", rootPanel, NotebookUITheme.CardSurface, true);
-            chartBox.anchorMin = new Vector2(0.07f, 0.24f);
-            chartBox.anchorMax = new Vector2(0.76f, 0.82f);
+            chartBox.anchorMin = new Vector2(0.10f, 0.255f);
+            chartBox.anchorMax = new Vector2(0.76f, 0.825f);
             chartBox.offsetMin = Vector2.zero;
             chartBox.offsetMax = Vector2.zero;
 
@@ -121,41 +149,45 @@ namespace ConquerorOfDimension.UI
             GameObject rawGo = new GameObject("ChartRawImage", typeof(RectTransform), typeof(RawImage));
             RectTransform rawRt = rawGo.GetComponent<RectTransform>();
             rawRt.SetParent(chartBox, false);
-            NotebookUITheme.StretchFull(rawRt, 8f);
+            NotebookUITheme.StretchFull(rawRt, 6f);
             chartImage = rawGo.GetComponent<RawImage>();
             chartImage.texture = chartTexture;
 
-            yAxisMaxText = NotebookUITheme.CreateText("YMax", rootPanel, "0", 12.5f, TextAlignmentOptions.TopRight, NotebookUITheme.SlateGray, FontStyles.Bold);
-            yAxisMaxText.rectTransform.anchorMin = new Vector2(0.01f, 0.75f);
-            yAxisMaxText.rectTransform.anchorMax = new Vector2(0.065f, 0.82f);
-            yAxisMaxText.rectTransform.offsetMin = Vector2.zero;
-            yAxisMaxText.rectTransform.offsetMax = Vector2.zero;
+            // Sol eksen: Gün sayıları (5-6 adet gün etiketi: 1. Gün, 4. Gün, 8. Gün...)
+            yAxisContainer = NotebookUITheme.CreatePanel("YAxisDays", rootPanel, new Color(0f, 0f, 0f, 0f), false);
+            yAxisContainer.anchorMin = new Vector2(0.01f, 0.255f);
+            yAxisContainer.anchorMax = new Vector2(0.095f, 0.825f);
+            yAxisContainer.offsetMin = Vector2.zero;
+            yAxisContainer.offsetMax = Vector2.zero;
 
-            yAxisMidText = NotebookUITheme.CreateText("YMid", rootPanel, "0", 12.5f, TextAlignmentOptions.MidlineRight, NotebookUITheme.SlateGray, FontStyles.Bold);
-            yAxisMidText.rectTransform.anchorMin = new Vector2(0.01f, 0.49f);
-            yAxisMidText.rectTransform.anchorMax = new Vector2(0.065f, 0.56f);
-            yAxisMidText.rectTransform.offsetMin = Vector2.zero;
-            yAxisMidText.rectTransform.offsetMax = Vector2.zero;
-
-            xAxisText = NotebookUITheme.CreateText("XAxis", rootPanel, "", 12.5f, TextAlignmentOptions.Center, NotebookUITheme.SlateGray, FontStyles.Bold);
-            xAxisText.rectTransform.anchorMin = new Vector2(0.07f, 0.20f);
-            xAxisText.rectTransform.anchorMax = new Vector2(0.76f, 0.238f);
-            xAxisText.rectTransform.offsetMin = Vector2.zero;
-            xAxisText.rectTransform.offsetMax = Vector2.zero;
+            // Alt eksen: Daha sık üretilen miktar / değer etiketleri
+            xAxisContainer = NotebookUITheme.CreatePanel("XAxisValues", rootPanel, new Color(0f, 0f, 0f, 0f), false);
+            xAxisContainer.anchorMin = new Vector2(0.10f, 0.205f);
+            xAxisContainer.anchorMax = new Vector2(0.76f, 0.252f);
+            xAxisContainer.offsetMin = Vector2.zero;
+            xAxisContainer.offsetMax = Vector2.zero;
 
             RectTransform legendBox = NotebookUITheme.CreatePanel("LegendBox", rootPanel, NotebookUITheme.CardSurface, true);
-            legendBox.anchorMin = new Vector2(0.775f, 0.24f);
-            legendBox.anchorMax = new Vector2(0.98f, 0.82f);
+            legendBox.anchorMin = new Vector2(0.775f, 0.255f);
+            legendBox.anchorMax = new Vector2(0.98f, 0.825f);
             legendBox.offsetMin = Vector2.zero;
             legendBox.offsetMax = Vector2.zero;
 
             legendText = NotebookUITheme.CreateText("LegendTxt", legendBox, "", 14f, TextAlignmentOptions.TopLeft, NotebookUITheme.InkBlack);
             NotebookUITheme.StretchFull(legendText.rectTransform, 10f);
 
+            // Öğretici açıklama şeridi (sadece tutorial modunda görünür)
+            tutorialFinishBanner = NotebookUITheme.CreateText("TutorialFinishBanner", rootPanel, "", 12.5f, TextAlignmentOptions.Center, new Color(0.16f, 0.34f, 0.14f, 1f), FontStyles.Bold);
+            tutorialFinishBanner.rectTransform.anchorMin = new Vector2(0.04f, 0.171f);
+            tutorialFinishBanner.rectTransform.anchorMax = new Vector2(0.96f, 0.205f);
+            tutorialFinishBanner.rectTransform.offsetMin = Vector2.zero;
+            tutorialFinishBanner.rectTransform.offsetMax = Vector2.zero;
+            tutorialFinishBanner.gameObject.SetActive(false);
+
             // Alt buton barı (Skor + 7 detaylı grafik butonu)
             RectTransform btnBar = NotebookUITheme.CreatePanel("MetricBtnBar", rootPanel, new Color(0f, 0f, 0f, 0f), false);
-            btnBar.anchorMin = new Vector2(0.02f, 0.105f);
-            btnBar.anchorMax = new Vector2(0.98f, 0.19f);
+            btnBar.anchorMin = new Vector2(0.02f, 0.095f);
+            btnBar.anchorMax = new Vector2(0.98f, 0.168f);
             btnBar.offsetMin = Vector2.zero;
             btnBar.offsetMax = Vector2.zero;
 
@@ -175,13 +207,15 @@ namespace ConquerorOfDimension.UI
             AddMetricButton(btnBar, VictoryGraphMetric.ProducedIron, L.T("Iron", "Üretilen Demir"));
             AddMetricButton(btnBar, VictoryGraphMetric.ProducedGold, L.T("Gold", "Üretilen Altın"));
 
-            Button menuBtn = NotebookUITheme.CreateButton("MainMenuBtn", rootPanel, L.T("Return to Main Menu", "Ana Menüye Dön"), () =>
+            mainMenuButton = NotebookUITheme.CreateButton("MainMenuBtn", rootPanel, L.T("Return to Main Menu", "Ana Menüye Dön"), () =>
             {
-                SceneManager.LoadScene(0);
-            }, 15f, NotebookUITheme.ButtonSelected, Color.white);
-            RectTransform mRt = menuBtn.GetComponent<RectTransform>();
-            mRt.anchorMin = new Vector2(0.38f, 0.02f);
-            mRt.anchorMax = new Vector2(0.62f, 0.088f);
+                if (RoomSettings.Instance != null) RoomSettings.Instance.isTutorialMode = false;
+                SceneManager.LoadScene("MainManu");
+            }, 14.5f, NotebookUITheme.ButtonSelected, Color.white);
+            mainMenuButtonLabel = mainMenuButton.GetComponentInChildren<TextMeshProUGUI>();
+            RectTransform mRt = mainMenuButton.GetComponent<RectTransform>();
+            mRt.anchorMin = new Vector2(0.32f, 0.018f);
+            mRt.anchorMax = new Vector2(0.68f, 0.082f);
             mRt.offsetMin = Vector2.zero;
             mRt.offsetMax = Vector2.zero;
 
@@ -245,23 +279,73 @@ namespace ConquerorOfDimension.UI
         private void RenderChart(VictoryGraphMetric metric)
         {
             Color32 bg = new Color32(248, 246, 238, 255);
-            Color32 gridCol = new Color32(210, 206, 194, 255);
+            Color32 dashCol = new Color32(182, 174, 156, 255);
+            Color32 axisCol = new Color32(95, 82, 68, 255);
             Color32[] pixels = new Color32[TexWidth * TexHeight];
             for (int i = 0; i < pixels.Length; i++) pixels[i] = bg;
 
-            // Yatay ve dikey ızgara çizgileri
-            for (int g = 1; g < 4; g++)
+            int plotW = TexWidth - PlotPadLeft - PlotPadRight;
+            int plotH = TexHeight - PlotPadTop - PlotPadBottom;
+
+            // Eksen çizgileri (sol gün ekseni ve alt miktar ekseni)
+            for (int y = PlotPadBottom; y <= PlotPadBottom + plotH; y++)
             {
-                int y = (TexHeight * g) / 4;
-                for (int x = 0; x < TexWidth; x++) pixels[y * TexWidth + x] = gridCol;
+                pixels[y * TexWidth + PlotPadLeft] = axisCol;
+                pixels[y * TexWidth + PlotPadLeft + 1] = axisCol;
             }
-            for (int g = 1; g < 6; g++)
+            for (int x = PlotPadLeft; x <= PlotPadLeft + plotW; x++)
             {
-                int x = (TexWidth * g) / 6;
-                for (int y = 0; y < TexHeight; y++) pixels[y * TexWidth + x] = gridCol;
+                pixels[PlotPadBottom * TexWidth + x] = axisCol;
+                pixels[(PlotPadBottom + 1) * TexWidth + x] = axisCol;
             }
 
+            // Altta daha sık kesik dikey ızgara çizgileri (8 aralık = 9 çizgi)
+            const int xDivisions = 8;
+            for (int g = 1; g <= xDivisions; g++)
+            {
+                int x = PlotPadLeft + Mathf.RoundToInt((plotW * g) / (float)xDivisions);
+                for (int y = PlotPadBottom; y <= PlotPadBottom + plotH; y++)
+                {
+                    if (((y - PlotPadBottom) % 10) < 5)
+                        pixels[y * TexWidth + x] = dashCol;
+                }
+            }
+
+            // Solda 5-6 adet gün satırı için kesik yatay çizgiler
             GamePhaseManager gpm = GamePhaseManager.Instance;
+            int maxDay = gpm != null ? Mathf.Max(1, gpm.CurrentDay) : 1;
+            int maxVal = 10;
+            if (gpm != null)
+            {
+                for (int p = 0; p < gpm.Players.Count; p++)
+                {
+                    PlayerState ps = gpm.Players[p];
+                    for (int s = 0; s < ps.dailyStats.Count; s++)
+                    {
+                        int v = GetMetricValue(ps.dailyStats[s], metric);
+                        if (v > maxVal) maxVal = v;
+                        if (ps.dailyStats[s].day > maxDay) maxDay = ps.dailyStats[s].day;
+                    }
+                }
+            }
+
+            // Daha okunaklı üst sınır yuvarlama
+            int stepUnit = Mathf.Max(1, Mathf.CeilToInt(maxVal / (float)xDivisions));
+            int roundedMaxVal = stepUnit * xDivisions;
+
+            const int yDayTicks = 5; // 0..5 => 6 adet gün etiketi (ör. 1. Gün, 4. Gün, 8. Gün, 12. Gün...)
+            for (int g = 1; g <= yDayTicks; g++)
+            {
+                int y = PlotPadBottom + Mathf.RoundToInt((plotH * g) / (float)yDayTicks);
+                for (int x = PlotPadLeft; x <= PlotPadLeft + plotW; x++)
+                {
+                    if (((x - PlotPadLeft) % 10) < 5)
+                        pixels[y * TexWidth + x] = dashCol;
+                }
+            }
+
+            RebuildAxisLabels(maxDay, roundedMaxVal, xDivisions, yDayTicks);
+
             if (gpm == null || gpm.Players.Count == 0)
             {
                 chartTexture.SetPixels32(pixels);
@@ -269,29 +353,8 @@ namespace ConquerorOfDimension.UI
                 return;
             }
 
-            int maxDay = Mathf.Max(1, gpm.CurrentDay);
-            int maxVal = 10;
-            for (int p = 0; p < gpm.Players.Count; p++)
-            {
-                PlayerState ps = gpm.Players[p];
-                for (int s = 0; s < ps.dailyStats.Count; s++)
-                {
-                    int v = GetMetricValue(ps.dailyStats[s], metric);
-                    if (v > maxVal) maxVal = v;
-                    if (ps.dailyStats[s].day > maxDay) maxDay = ps.dailyStats[s].day;
-                }
-            }
-
-            yAxisMaxText.text = maxVal.ToString();
-            yAxisMidText.text = (maxVal / 2).ToString();
-            xAxisText.text = $"{L.T("Day 1", "Gün 1")}  ----------------------------------------------------  {L.T("Day", "Gün")} {maxDay}";
-
             var legendSb = new System.Text.StringBuilder();
             legendSb.AppendLine($"<b>{L.T("PLAYERS", "OYUNCULAR")}</b>\n");
-
-            int pad = 14;
-            int plotW = TexWidth - pad * 2;
-            int plotH = TexHeight - pad * 2;
 
             for (int p = 0; p < gpm.Players.Count; p++)
             {
@@ -301,28 +364,29 @@ namespace ConquerorOfDimension.UI
                 string hex = ColorUtility.ToHtmlStringRGB(pColor);
 
                 int latestVal = ps.dailyStats.Count > 0 ? GetMetricValue(ps.dailyStats[ps.dailyStats.Count - 1], metric) : 0;
-                string winBadge = ps.playerId == winnerId ? $" ★" : (ps.isAlive ? "" : $" ({L.T("Defeated", "Yenildi")})");
+                string winBadge = ps.playerId == winnerId ? " ★" : (ps.isAlive ? "" : $" ({L.T("Defeated", "Yenildi")})");
                 legendSb.AppendLine($"<color=#{hex}>■</color> <b>{ps.displayName}</b>{winBadge}: {latestVal}");
 
                 if (ps.dailyStats.Count == 0) continue;
 
+                // X = Miktar (altta), Y = Gün sayısı (solda)
                 for (int i = 0; i < ps.dailyStats.Count; i++)
                 {
                     DailyStatSnapshot cur = ps.dailyStats[i];
-                    float tx = maxDay <= 1 ? 0.5f : (float)(cur.day - 1) / (maxDay - 1);
-                    float ty = (float)GetMetricValue(cur, metric) / Mathf.Max(1, maxVal);
-                    int x1 = pad + Mathf.RoundToInt(tx * plotW);
-                    int y1 = pad + Mathf.RoundToInt(ty * plotH);
+                    float tx = (float)GetMetricValue(cur, metric) / Mathf.Max(1, roundedMaxVal);
+                    float ty = maxDay <= 1 ? 0.5f : (float)(cur.day - 1) / (maxDay - 1);
+                    int x1 = PlotPadLeft + Mathf.RoundToInt(Mathf.Clamp01(tx) * plotW);
+                    int y1 = PlotPadBottom + Mathf.RoundToInt(Mathf.Clamp01(ty) * plotH);
 
                     DrawDot(pixels, x1, y1, 4, lineCol);
 
                     if (i > 0)
                     {
                         DailyStatSnapshot prev = ps.dailyStats[i - 1];
-                        float ptx = maxDay <= 1 ? 0.5f : (float)(prev.day - 1) / (maxDay - 1);
-                        float pty = (float)GetMetricValue(prev, metric) / Mathf.Max(1, maxVal);
-                        int x0 = pad + Mathf.RoundToInt(ptx * plotW);
-                        int y0 = pad + Mathf.RoundToInt(pty * plotH);
+                        float ptx = (float)GetMetricValue(prev, metric) / Mathf.Max(1, roundedMaxVal);
+                        float pty = maxDay <= 1 ? 0.5f : (float)(prev.day - 1) / (maxDay - 1);
+                        int x0 = PlotPadLeft + Mathf.RoundToInt(Mathf.Clamp01(ptx) * plotW);
+                        int y0 = PlotPadBottom + Mathf.RoundToInt(Mathf.Clamp01(pty) * plotH);
                         DrawThickLine(pixels, x0, y0, x1, y1, 2, lineCol);
                     }
                 }
@@ -331,6 +395,58 @@ namespace ConquerorOfDimension.UI
             legendText.text = legendSb.ToString();
             chartTexture.SetPixels32(pixels);
             chartTexture.Apply();
+        }
+
+        private void RebuildAxisLabels(int maxDay, int maxVal, int xDivisions, int yDayTicks)
+        {
+            if (xAxisContainer != null)
+            {
+                for (int i = xAxisContainer.childCount - 1; i >= 0; i--)
+                    Destroy(xAxisContainer.GetChild(i).gameObject);
+
+                float padFracL = PlotPadLeft / (float)TexWidth;
+                float padFracR = PlotPadRight / (float)TexWidth;
+                float span = 1f - padFracL - padFracR;
+
+                for (int g = 0; g <= xDivisions; g++)
+                {
+                    float frac = padFracL + span * (g / (float)xDivisions);
+                    int val = Mathf.RoundToInt((maxVal * g) / (float)xDivisions);
+                    TextMeshProUGUI lbl = NotebookUITheme.CreateText($"XTick_{g}", xAxisContainer, val.ToString(), 11.5f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+                    lbl.rectTransform.anchorMin = new Vector2(frac - 0.055f, 0f);
+                    lbl.rectTransform.anchorMax = new Vector2(frac + 0.055f, 1f);
+                    lbl.rectTransform.offsetMin = Vector2.zero;
+                    lbl.rectTransform.offsetMax = Vector2.zero;
+                }
+            }
+
+            if (yAxisContainer != null)
+            {
+                for (int i = yAxisContainer.childCount - 1; i >= 0; i--)
+                    Destroy(yAxisContainer.GetChild(i).gameObject);
+
+                float padFracB = PlotPadBottom / (float)TexHeight;
+                float padFracT = PlotPadTop / (float)TexHeight;
+                float span = 1f - padFracB - padFracT;
+
+                int labelCount = Mathf.Min(yDayTicks + 1, 6);
+                int lastShownDay = -1;
+                for (int g = 0; g < labelCount; g++)
+                {
+                    float t = labelCount <= 1 ? 0.5f : g / (float)(labelCount - 1);
+                    int dayNum = Mathf.Max(1, Mathf.RoundToInt(1 + t * (maxDay - 1)));
+                    if (dayNum == lastShownDay && maxDay > 1) continue;
+                    lastShownDay = dayNum;
+
+                    float yFrac = padFracB + span * t;
+                    string dayTxt = L.T($"Day {dayNum}", $"{dayNum}. Gün");
+                    TextMeshProUGUI lbl = NotebookUITheme.CreateText($"YTick_{g}", yAxisContainer, dayTxt, 11.5f, TextAlignmentOptions.MidlineRight, NotebookUITheme.InkBlack, FontStyles.Bold);
+                    lbl.rectTransform.anchorMin = new Vector2(0f, yFrac - 0.055f);
+                    lbl.rectTransform.anchorMax = new Vector2(0.95f, yFrac + 0.055f);
+                    lbl.rectTransform.offsetMin = Vector2.zero;
+                    lbl.rectTransform.offsetMax = Vector2.zero;
+                }
+            }
         }
 
         private static void DrawDot(Color32[] pixels, int cx, int cy, int r, Color32 col)

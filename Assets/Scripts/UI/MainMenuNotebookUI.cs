@@ -43,6 +43,8 @@ namespace ConquerorOfDimension.UI
         private TextMeshProUGUI[] homeButtonLabels = new TextMeshProUGUI[5];
         private Button dimensionButton;
         private TextMeshProUGUI dimensionButtonLabel;
+        private Button tutorialButton;
+        private TextMeshProUGUI tutorialButtonLabel;
         private RectTransform dimensionModal;
         private int selectedDimension = 2;
         private bool hasShownInitialPage = false;
@@ -51,6 +53,7 @@ namespace ConquerorOfDimension.UI
         private int createPlayerCount = 4;
         private AllianceMode createAllianceMode = AllianceMode.FreeForAll;
         private bool createAllowBetrayal = false;
+        private bool createEliminateOnCapitalLoss = false;
         private int createFirstDayMinutes = 6;
         private int createDayMinutes = 3;
         private int createDraftRegions = 4;
@@ -60,6 +63,7 @@ namespace ConquerorOfDimension.UI
         private TextMeshProUGUI createPlayersValueText;
         private TextMeshProUGUI createAllianceValueText;
         private TextMeshProUGUI createBetrayalValueText;
+        private TextMeshProUGUI createCapRuleValueText;
         private TextMeshProUGUI createFirstDayDurationValueText;
         private TextMeshProUGUI createDurationValueText;
         private TextMeshProUGUI createDraftValueText;
@@ -109,12 +113,16 @@ namespace ConquerorOfDimension.UI
         private Button sfxMuteBtn;
         private Slider sfxVolumeSlider;
         private TextMeshProUGUI langLabelText;
+        private TextMeshProUGUI controlsHeaderText;
+        private TextMeshProUGUI controlsBodyText;
         private Button langEnBtn;
         private Button langTrBtn;
         private Button langEsBtn;
         private Button langPtBtn;
         private Button langKoBtn;
         private Button langJaBtn;
+        private Button langPtBrBtn;
+        private Button langEsLatamBtn;
         private TextMeshProUGUI settingsBackLabel;
 
         // About
@@ -275,19 +283,19 @@ namespace ConquerorOfDimension.UI
             homeSubtitleText = NotebookUITheme.CreateText("Subtitle", homePanel, "", 15.5f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
             SetAnchors(homeSubtitleText.rectTransform, 0.22f, 0.80f, 0.78f, 0.85f);
 
-            // 2) Ekranın Ortası: Büyük ve Detaylı Önden Görünüm Başkent Görseli
+            // 2) Ekranın Ortası: 3 Kuleli Detaylı Saray Görseli
             GameObject capGo = new GameObject("CenterCapitalShowcase", typeof(RectTransform), typeof(Image));
             RectTransform capRt = capGo.GetComponent<RectTransform>();
             capRt.SetParent(homePanel, false);
-            SetAnchors(capRt, 0.28f, 0.20f, 0.72f, 0.78f);
+            SetAnchors(capRt, 0.33f, 0.24f, 0.67f, 0.72f);
             Image capImg = capGo.GetComponent<Image>();
             capImg.sprite = MapPixelSpriteFactory.GetDetailedCapitalFrontSprite();
             capImg.preserveAspect = true;
             capImg.raycastTarget = false;
 
-            // 3) Sağ Alt: Eskimiş Tahta Panel Üzerinde Küçültülmüş Yırtık Kağıt Butonlar
+            // 3) Sağ Alt: Küçültülmüş Eskimiş Tahta Panel Üzerinde Yırtık Kağıt Butonlar
             RectTransform rightMenuCard = NotebookUITheme.CreatePanel("RightBottomMenuCard", homePanel, new Color(0.32f, 0.21f, 0.12f, 1f), true, true);
-            SetAnchors(rightMenuCard, 0.74f, 0.04f, 0.97f, 0.56f);
+            SetAnchors(rightMenuCard, 0.77f, 0.04f, 0.97f, 0.49f);
 
             GameObject woodBgGo = new GameObject("WoodMenuBacking", typeof(RectTransform), typeof(RawImage));
             woodBgGo.transform.SetParent(rightMenuCard, false);
@@ -328,7 +336,12 @@ namespace ConquerorOfDimension.UI
                 homeButtonLabels[idx] = btn.GetComponentInChildren<TextMeshProUGUI>();
             }
 
-            // 4) Sol Alt: Dimension Seçim Butonu ve Açılır Paneli (1..6, sadece 2 açık)
+            // 4) Sol Alt: Öğretici / Tutorial Butonu ve Dimension Seçim Butonu
+            tutorialButton = NotebookUITheme.CreateButton("TutorialBtn", homePanel, L.T("Tutorial", "Öğretici"), StartTutorialMatch, 15.5f,
+                new Color(0.18f, 0.42f, 0.24f, 1f), Color.white);
+            tutorialButtonLabel = tutorialButton.GetComponentInChildren<TextMeshProUGUI>();
+            SetAnchors(tutorialButton.GetComponent<RectTransform>(), 0.03f, 0.135f, 0.21f, 0.21f);
+
             dimensionButton = NotebookUITheme.CreateButton("DimensionSelectBtn", homePanel, "Dimension: 2", () =>
             {
                 if (dimensionModal != null)
@@ -391,112 +404,68 @@ namespace ConquerorOfDimension.UI
             RectTransform root = NotebookUITheme.CreatePanel("IntroRoot", introCanvas.transform, new Color(0.05f, 0.05f, 0.06f, 1f), false, true);
             NotebookUITheme.StretchFull(root, 0f);
 
-            // Aşama 1: Yapımcı & 3 Küçük Logo (Paperwork Studios | Steam | Conqueror Of Dimension)
-            TextMeshProUGUI topStudioTxt = NotebookUITheme.CreateText("IntroTop", root,
-                L.T("PAPERWORK STUDIOS PRESENTS", "PAPERWORK STUDIOS SUNAR"),
-                24f, TextAlignmentOptions.Center, new Color(0.92f, 0.90f, 0.86f, 1f), FontStyles.Bold);
-            SetAnchors(topStudioTxt.rectTransform, 0.10f, 0.72f, 0.90f, 0.84f);
-
-            string[] logoPaths = { "Intro/company_logo", "Intro/steam_logo", "Intro/game_logo" };
-            string[] logoCaptions = { "Paperwork Studios", "Steam", "Conqueror Of Dimension" };
-            for (int i = 0; i < 3; i++)
+            // Sıralı giriş videoları: önce yeni video (intro_video_first.mp4), ardından önceki video (intro_video.mp4)
+            string[] videoFiles = { "intro_video_first.mp4", "intro_video.mp4" };
+            for (int v = 0; v < videoFiles.Length; v++)
             {
-                float x0 = 0.18f + i * 0.23f;
-                float x1 = x0 + 0.18f;
-
-                // Sabit boyutlu kapsayıcı slot (AspectRatioFitter'ın tüm ekranı kaplamasını önler)
-                GameObject slotGo = new GameObject($"IntroLogoSlot_{i}", typeof(RectTransform), typeof(RectMask2D));
-                slotGo.transform.SetParent(root, false);
-                RectTransform slotRt = slotGo.GetComponent<RectTransform>();
-                SetAnchors(slotRt, x0, 0.40f, x1, 0.56f);
-
-                Texture2D tex = Resources.Load<Texture2D>(logoPaths[i]);
-                if (tex != null)
+                string videoPath = Path.Combine(Application.streamingAssetsPath, videoFiles[v]);
+                if (File.Exists(videoPath))
                 {
-                    GameObject imgGo = new GameObject($"IntroLogo_{i}", typeof(RectTransform), typeof(RawImage));
-                    imgGo.transform.SetParent(slotRt, false);
-                    NotebookUITheme.StretchFull(imgGo.GetComponent<RectTransform>(), 8f);
-                    RawImage ri = imgGo.GetComponent<RawImage>();
-                    ri.texture = tex;
-                    AspectRatioFitter arf = imgGo.AddComponent<AspectRatioFitter>();
-                    arf.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-                    arf.aspectRatio = (float)tex.width / Mathf.Max(1, tex.height);
+                    yield return StartCoroutine(PlayIntroVideoRoutine(root, videoPath));
+                    yield return null; // Tek tuş/tıklama ile iki videonun birden atlanmasını önler
                 }
-
-                TextMeshProUGUI cap = NotebookUITheme.CreateText($"IntroCap_{i}", root, logoCaptions[i], 15f, TextAlignmentOptions.Center, new Color(0.86f, 0.84f, 0.78f, 1f), FontStyles.Bold);
-                SetAnchors(cap.rectTransform, x0 - 0.02f, 0.30f, x1 + 0.02f, 0.38f);
-            }
-
-            TextMeshProUGUI gameNameIntro = NotebookUITheme.CreateText("IntroGameName", root,
-                "CONQUEROR OF DIMENSION",
-                28f, TextAlignmentOptions.Center, new Color(0.95f, 0.86f, 0.62f, 1f), FontStyles.Bold);
-            SetAnchors(gameNameIntro.rectTransform, 0.15f, 0.19f, 0.85f, 0.28f);
-
-            TextMeshProUGUI creditsTxt = NotebookUITheme.CreateText("IntroCredits", root,
-                L.T("Developed & Published by Paperwork Studios  |  Click or Press Space to Skip", "Geliştiren & Yayınlayan: Paperwork Studios  |  Geçmek için Tıklayın veya Space"),
-                13.5f, TextAlignmentOptions.Center, new Color(0.65f, 0.65f, 0.68f, 1f));
-            SetAnchors(creditsTxt.rectTransform, 0.10f, 0.08f, 0.90f, 0.15f);
-
-            float logoTimer = 3.0f;
-            while (logoTimer > 0f)
-            {
-                if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(0))
-                    break;
-                logoTimer -= Time.unscaledDeltaTime;
-                yield return null;
-            }
-
-            // Aşama 2: Giriş Videosu (StreamingAssets/intro_video.mp4)
-            for (int i = root.childCount - 1; i >= 0; i--) Destroy(root.GetChild(i).gameObject);
-
-            string videoPath = Path.Combine(Application.streamingAssetsPath, "intro_video.mp4");
-            if (File.Exists(videoPath))
-            {
-                RenderTexture rt = new RenderTexture(1280, 720, 0);
-                GameObject vidGo = new GameObject("IntroVideoRaw", typeof(RectTransform), typeof(RawImage), typeof(VideoPlayer));
-                vidGo.transform.SetParent(root, false);
-                NotebookUITheme.StretchFull(vidGo.GetComponent<RectTransform>(), 0f);
-
-                RawImage vidRaw = vidGo.GetComponent<RawImage>();
-                vidRaw.texture = rt;
-
-                VideoPlayer vp = vidGo.GetComponent<VideoPlayer>();
-                vp.playOnAwake = false;
-                vp.renderMode = VideoRenderMode.RenderTexture;
-                vp.targetTexture = rt;
-                vp.source = VideoSource.Url;
-                vp.url = videoPath;
-                vp.isLooping = false;
-
-                bool videoEnded = false;
-                vp.loopPointReached += _ => videoEnded = true;
-                vp.errorReceived += (_, _) => videoEnded = true;
-                vp.Prepare();
-
-                float prepWait = 3.0f;
-                while (!vp.isPrepared && !videoEnded && prepWait > 0f)
-                {
-                    prepWait -= Time.unscaledDeltaTime;
-                    yield return null;
-                }
-
-                if (vp.isPrepared)
-                {
-                    vp.Play();
-                    while (!videoEnded)
-                    {
-                        if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(0))
-                            break;
-                        yield return null;
-                    }
-                    vp.Stop();
-                }
-
-                Destroy(rt);
             }
 
             Destroy(introCanvas.gameObject);
             BackgroundMusic.Instance?.StartMusicIfNotPlaying();
+        }
+
+        private IEnumerator PlayIntroVideoRoutine(RectTransform root, string videoPath)
+        {
+            for (int i = root.childCount - 1; i >= 0; i--) Destroy(root.GetChild(i).gameObject);
+
+            RenderTexture rt = new RenderTexture(1280, 720, 0);
+            GameObject vidGo = new GameObject("IntroVideoRaw", typeof(RectTransform), typeof(RawImage), typeof(VideoPlayer));
+            vidGo.transform.SetParent(root, false);
+            NotebookUITheme.StretchFull(vidGo.GetComponent<RectTransform>(), 0f);
+
+            RawImage vidRaw = vidGo.GetComponent<RawImage>();
+            vidRaw.texture = rt;
+
+            VideoPlayer vp = vidGo.GetComponent<VideoPlayer>();
+            vp.playOnAwake = false;
+            vp.renderMode = VideoRenderMode.RenderTexture;
+            vp.targetTexture = rt;
+            vp.source = VideoSource.Url;
+            vp.url = videoPath;
+            vp.isLooping = false;
+
+            bool videoEnded = false;
+            vp.loopPointReached += _ => videoEnded = true;
+            vp.errorReceived += (_, _) => videoEnded = true;
+            vp.Prepare();
+
+            float prepWait = 3.0f;
+            while (!vp.isPrepared && !videoEnded && prepWait > 0f)
+            {
+                prepWait -= Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            if (vp.isPrepared)
+            {
+                vp.Play();
+                while (!videoEnded)
+                {
+                    if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(0))
+                        break;
+                    yield return null;
+                }
+                vp.Stop();
+            }
+
+            Destroy(vidGo);
+            Destroy(rt);
         }
 
         private void BuildCreateRoomPage()
@@ -520,25 +489,31 @@ namespace ConquerorOfDimension.UI
                 () => CycleAlliance(+1),
                 0.03f, 0.56f);
 
-            createBetrayalValueText = AddStepperRow(createPanel, 0.62f,
+            createBetrayalValueText = AddStepperRow(createPanel, 0.64f,
                 () => L.T("Allow Betrayal", "İhanet İzni"),
                 () => { createAllowBetrayal = !createAllowBetrayal; RefreshCreateRoomValues(); },
                 () => { createAllowBetrayal = !createAllowBetrayal; RefreshCreateRoomValues(); },
                 0.03f, 0.56f);
 
-            createFirstDayDurationValueText = AddStepperRow(createPanel, 0.55f,
+            createCapRuleValueText = AddStepperRow(createPanel, 0.57f,
+                () => L.T("Capital Destroyed", "Başkent Yıkılınca"),
+                () => { createEliminateOnCapitalLoss = !createEliminateOnCapitalLoss; RefreshCreateRoomValues(); },
+                () => { createEliminateOnCapitalLoss = !createEliminateOnCapitalLoss; RefreshCreateRoomValues(); },
+                0.03f, 0.56f);
+
+            createFirstDayDurationValueText = AddStepperRow(createPanel, 0.50f,
                 () => L.T("Day 1 Duration", "1. Gün Süresi"),
                 () => { createFirstDayMinutes = createFirstDayMinutes <= 1 ? 15 : createFirstDayMinutes - 1; RefreshCreateRoomValues(); },
                 () => { createFirstDayMinutes = createFirstDayMinutes >= 15 ? 1 : createFirstDayMinutes + 1; RefreshCreateRoomValues(); },
                 0.03f, 0.56f);
 
-            createDurationValueText = AddStepperRow(createPanel, 0.48f,
+            createDurationValueText = AddStepperRow(createPanel, 0.43f,
                 () => L.T("Day 2+ Duration", "Sonraki Günler"),
                 () => { createDayMinutes = createDayMinutes <= 1 ? 10 : createDayMinutes - 1; RefreshCreateRoomValues(); },
                 () => { createDayMinutes = createDayMinutes >= 10 ? 1 : createDayMinutes + 1; RefreshCreateRoomValues(); },
                 0.03f, 0.56f);
 
-            createDraftValueText = AddStepperRow(createPanel, 0.41f,
+            createDraftValueText = AddStepperRow(createPanel, 0.36f,
                 () => L.T("Draft Regions / Player", "Kişi Başı Bölge"),
                 () => { createDraftRegions = createDraftRegions <= 2 ? 8 : createDraftRegions - 1; RefreshCreateRoomValues(); },
                 () => { createDraftRegions = createDraftRegions >= 8 ? 2 : createDraftRegions + 1; RefreshCreateRoomValues(); },
@@ -792,106 +767,220 @@ namespace ConquerorOfDimension.UI
 
         private void BuildSettingsPage()
         {
-            settingsPanel = CreateCenteredCard("SettingsPanel", 0.24f, 0.12f, 0.76f, 0.88f);
+            settingsPanel = CreateCenteredCard("SettingsPanel", 0.14f, 0.10f, 0.86f, 0.90f);
 
             RectTransform banner = NotebookUITheme.CreatePanel("SettingsBanner", settingsPanel, NotebookUITheme.HeaderDark, false);
-            SetAnchors(banner, 0.03f, 0.85f, 0.97f, 0.97f);
+            SetAnchors(banner, 0.02f, 0.86f, 0.98f, 0.97f);
             settingsTitleText = NotebookUITheme.CreateText("SettingsTitle", banner, "", 24f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
             NotebookUITheme.StretchFull(settingsTitleText.rectTransform, 4f);
 
+            // Sol Sütun: Ses, Efekt ve Dil
             float initVol = BackgroundMusic.Instance != null ? BackgroundMusic.Instance.Volume : 0.6f;
-            musicLabelText = NotebookUITheme.CreateText("MusicLbl", settingsPanel, "", 16.5f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
-            SetAnchors(musicLabelText.rectTransform, 0.08f, 0.73f, 0.62f, 0.82f);
+            musicLabelText = NotebookUITheme.CreateText("MusicLbl", settingsPanel, "", 16f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
+            SetAnchors(musicLabelText.rectTransform, 0.04f, 0.74f, 0.36f, 0.82f);
 
             muteBtn = NotebookUITheme.CreateButton("MuteBtn", settingsPanel, "", () =>
             {
                 BackgroundMusic.Instance?.ToggleMute();
                 RefreshSettingsUI();
-            }, 14.5f);
-            SetAnchors(muteBtn.GetComponent<RectTransform>(), 0.66f, 0.73f, 0.92f, 0.82f);
+            }, 14f);
+            SetAnchors(muteBtn.GetComponent<RectTransform>(), 0.37f, 0.74f, 0.50f, 0.82f);
 
             volumeSlider = NotebookUITheme.CreateSlider("VolumeSlider", settingsPanel, 0f, 1f, initVol, val =>
             {
                 BackgroundMusic.Instance?.SetVolume(val);
                 RefreshSettingsUI();
             });
-            SetAnchors(volumeSlider.GetComponent<RectTransform>(), 0.08f, 0.64f, 0.92f, 0.71f);
+            SetAnchors(volumeSlider.GetComponent<RectTransform>(), 0.04f, 0.65f, 0.50f, 0.72f);
 
             NotebookSoundFX.EnsureInstance();
             float initSfx = NotebookSoundFX.Volume;
-            sfxLabelText = NotebookUITheme.CreateText("SfxLbl", settingsPanel, "", 16.5f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
-            SetAnchors(sfxLabelText.rectTransform, 0.08f, 0.53f, 0.62f, 0.62f);
+            sfxLabelText = NotebookUITheme.CreateText("SfxLbl", settingsPanel, "", 16f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
+            SetAnchors(sfxLabelText.rectTransform, 0.04f, 0.54f, 0.36f, 0.62f);
 
             sfxMuteBtn = NotebookUITheme.CreateButton("SfxMuteBtn", settingsPanel, "", () =>
             {
                 NotebookSoundFX.ToggleMute();
                 RefreshSettingsUI();
-            }, 14.5f);
-            SetAnchors(sfxMuteBtn.GetComponent<RectTransform>(), 0.66f, 0.53f, 0.92f, 0.62f);
+            }, 14f);
+            SetAnchors(sfxMuteBtn.GetComponent<RectTransform>(), 0.37f, 0.54f, 0.50f, 0.62f);
 
             sfxVolumeSlider = NotebookUITheme.CreateSlider("SfxVolumeSlider", settingsPanel, 0f, 1f, initSfx, val =>
             {
                 NotebookSoundFX.SetVolume(val);
                 RefreshSettingsUI();
             });
-            SetAnchors(sfxVolumeSlider.GetComponent<RectTransform>(), 0.08f, 0.44f, 0.92f, 0.51f);
+            SetAnchors(sfxVolumeSlider.GetComponent<RectTransform>(), 0.04f, 0.45f, 0.50f, 0.52f);
 
-            langLabelText = NotebookUITheme.CreateText("LangLbl", settingsPanel, "", 16.5f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
-            SetAnchors(langLabelText.rectTransform, 0.08f, 0.35f, 0.92f, 0.43f);
+            langLabelText = NotebookUITheme.CreateText("LangLbl", settingsPanel, "", 16f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
+            SetAnchors(langLabelText.rectTransform, 0.04f, 0.37f, 0.50f, 0.43f);
 
-            langEnBtn = NotebookUITheme.CreateButton("LangEnBtn", settingsPanel, "English", () => L.SetLanguage(GameLanguage.English), 14.5f);
-            SetAnchors(langEnBtn.GetComponent<RectTransform>(), 0.08f, 0.25f, 0.34f, 0.34f);
+            langEnBtn = NotebookUITheme.CreateButton("LangEnBtn", settingsPanel, "English", () => L.SetLanguage(GameLanguage.English), 13.5f);
+            SetAnchors(langEnBtn.GetComponent<RectTransform>(), 0.04f, 0.285f, 0.185f, 0.36f);
 
-            langTrBtn = NotebookUITheme.CreateButton("LangTrBtn", settingsPanel, "Türkçe", () => L.SetLanguage(GameLanguage.Turkish), 14.5f);
-            SetAnchors(langTrBtn.GetComponent<RectTransform>(), 0.37f, 0.25f, 0.63f, 0.34f);
+            langTrBtn = NotebookUITheme.CreateButton("LangTrBtn", settingsPanel, "Türkçe", () => L.SetLanguage(GameLanguage.Turkish), 13.5f);
+            SetAnchors(langTrBtn.GetComponent<RectTransform>(), 0.198f, 0.285f, 0.343f, 0.36f);
 
-            langEsBtn = NotebookUITheme.CreateButton("LangEsBtn", settingsPanel, "Español", () => L.SetLanguage(GameLanguage.Spanish), 14.5f);
-            SetAnchors(langEsBtn.GetComponent<RectTransform>(), 0.66f, 0.25f, 0.92f, 0.34f);
+            langEsBtn = NotebookUITheme.CreateButton("LangEsBtn", settingsPanel, "Español", () => L.SetLanguage(GameLanguage.Spanish), 13.5f);
+            SetAnchors(langEsBtn.GetComponent<RectTransform>(), 0.355f, 0.285f, 0.50f, 0.36f);
 
-            langPtBtn = NotebookUITheme.CreateButton("LangPtBtn", settingsPanel, "Português", () => L.SetLanguage(GameLanguage.Portuguese), 14.5f);
-            SetAnchors(langPtBtn.GetComponent<RectTransform>(), 0.08f, 0.15f, 0.34f, 0.24f);
+            langPtBtn = NotebookUITheme.CreateButton("LangPtBtn", settingsPanel, "Português", () => L.SetLanguage(GameLanguage.Portuguese), 13.5f);
+            SetAnchors(langPtBtn.GetComponent<RectTransform>(), 0.04f, 0.20f, 0.185f, 0.275f);
 
-            langKoBtn = NotebookUITheme.CreateButton("LangKoBtn", settingsPanel, "한국어", () => L.SetLanguage(GameLanguage.Korean), 14.5f);
-            SetAnchors(langKoBtn.GetComponent<RectTransform>(), 0.37f, 0.15f, 0.63f, 0.24f);
+            langKoBtn = NotebookUITheme.CreateButton("LangKoBtn", settingsPanel, "한국어", () => L.SetLanguage(GameLanguage.Korean), 13.5f);
+            SetAnchors(langKoBtn.GetComponent<RectTransform>(), 0.198f, 0.20f, 0.343f, 0.275f);
 
-            langJaBtn = NotebookUITheme.CreateButton("LangJaBtn", settingsPanel, "日本語", () => L.SetLanguage(GameLanguage.Japanese), 14.5f);
-            SetAnchors(langJaBtn.GetComponent<RectTransform>(), 0.66f, 0.15f, 0.92f, 0.24f);
+            langJaBtn = NotebookUITheme.CreateButton("LangJaBtn", settingsPanel, "日本語", () => L.SetLanguage(GameLanguage.Japanese), 13.5f);
+            SetAnchors(langJaBtn.GetComponent<RectTransform>(), 0.355f, 0.20f, 0.50f, 0.275f);
+
+            langPtBrBtn = NotebookUITheme.CreateButton("LangPtBrBtn", settingsPanel, "Português (BR)", () => L.SetLanguage(GameLanguage.BrazilianPortuguese), 13f);
+            SetAnchors(langPtBrBtn.GetComponent<RectTransform>(), 0.04f, 0.115f, 0.26f, 0.19f);
+
+            langEsLatamBtn = NotebookUITheme.CreateButton("LangEsLatamBtn", settingsPanel, "Español (LATAM)", () => L.SetLanguage(GameLanguage.LatinAmericanSpanish), 13f);
+            SetAnchors(langEsLatamBtn.GetComponent<RectTransform>(), 0.28f, 0.115f, 0.50f, 0.19f);
+
+            // Sağ Sütun: Tuşlar ve Kontroller Rehberi
+            RectTransform ctrlBox = NotebookUITheme.CreatePanel("ControlsGuideBox", settingsPanel, NotebookUITheme.CardSurface, true);
+            SetAnchors(ctrlBox, 0.53f, 0.16f, 0.96f, 0.82f);
+
+            controlsHeaderText = NotebookUITheme.CreateText("CtrlHdr", ctrlBox, "", 18f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            SetAnchors(controlsHeaderText.rectTransform, 0.04f, 0.86f, 0.96f, 0.96f);
+
+            controlsBodyText = NotebookUITheme.CreateText("CtrlBody", ctrlBox, "", 14f, TextAlignmentOptions.TopLeft, NotebookUITheme.InkBlack);
+            SetAnchors(controlsBodyText.rectTransform, 0.05f, 0.04f, 0.95f, 0.84f);
 
             Button backBtn = NotebookUITheme.CreateButton("SettingsBackBtn", settingsPanel, "", () => ShowPage(MenuPage.Home), 16f);
             settingsBackLabel = backBtn.GetComponentInChildren<TextMeshProUGUI>();
-            SetAnchors(backBtn.GetComponent<RectTransform>(), 0.30f, 0.03f, 0.70f, 0.13f);
+            SetAnchors(backBtn.GetComponent<RectTransform>(), 0.34f, 0.03f, 0.66f, 0.13f);
         }
 
         private void BuildAboutPage()
         {
-            aboutPanel = CreateCenteredCard("AboutPanel", 0.23f, 0.11f, 0.77f, 0.89f);
+            aboutPanel = CreateCenteredCard("AboutPanel", 0.21f, 0.09f, 0.79f, 0.91f);
 
+            // Üst Başlık: Solda yuvarlak Paperwork Studios logosu, ortada "Paper Work Studios", sağda yuvarlak oyun logosu
             RectTransform banner = NotebookUITheme.CreatePanel("AboutBanner", aboutPanel, NotebookUITheme.HeaderDark, false);
-            SetAnchors(banner, 0.03f, 0.84f, 0.97f, 0.96f);
-            TextMeshProUGUI title = NotebookUITheme.CreateText("AboutTitle", banner, "ABOUT — CONQUEROR OF DIMENSION", 23f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
-            NotebookUITheme.StretchFull(title.rectTransform, 4f);
+            SetAnchors(banner, 0.03f, 0.79f, 0.97f, 0.97f);
 
-            RectTransform box = NotebookUITheme.CreatePanel("CreditsBox", aboutPanel, NotebookUITheme.CardSurface, true);
-            SetAnchors(box, 0.07f, 0.19f, 0.93f, 0.81f);
+            CreateCircularLogo(banner, "Intro/company_logo", "AboutCompanyLogo", 0.02f, 0.08f, 0.16f, 0.92f);
+            CreateCircularLogo(banner, "Intro/game_logo", "AboutGameLogo", 0.84f, 0.08f, 0.98f, 0.92f);
+
+            TextMeshProUGUI title = NotebookUITheme.CreateText("AboutTitle", banner, "Paper Work Studios", 28f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+            SetAnchors(title.rectTransform, 0.17f, 0.36f, 0.83f, 0.92f);
+
+            TextMeshProUGUI subTitle = NotebookUITheme.CreateText("AboutSubTitle", banner, "CONQUEROR OF DIMENSION", 15f, TextAlignmentOptions.Center, new Color(0.95f, 0.86f, 0.62f, 1f), FontStyles.Bold);
+            SetAnchors(subTitle.rectTransform, 0.17f, 0.08f, 0.83f, 0.36f);
+
+            // Yapımcılar Kutusu (Testing çıkarıldı, üstte Yusuf Yazan yazıyor)
+            RectTransform creditsBox = NotebookUITheme.CreatePanel("CreditsBox", aboutPanel, NotebookUITheme.CardSurface, true);
+            SetAnchors(creditsBox, 0.06f, 0.18f, 0.94f, 0.76f);
 
             string credits =
-                "Game Creator & Director:  Yusuf\n" +
-                "Lead Game Designer:  Yusuf\n" +
-                "Lead Gameplay Programmer:  Yusuf\n" +
-                "Multiplayer & Network Architect:  Yusuf\n" +
-                "2D / 3D Artist & Modeler:  Yusuf\n" +
-                "UI / UX Designer:  Yusuf\n" +
-                "Sound & Music Director:  Yusuf\n" +
-                "Map & Economy Balancing:  Yusuf\n" +
-                "Quality Assurance & Testing:  Yusuf\n\n" +
-                "Everything in Conqueror of Dimension was crafted by Yusuf.";
+                "<size=135%><b>Yusuf Yazan</b></size>\n\n" +
+                "Game Creator & Director\n" +
+                "Lead Game Designer  •  Lead Gameplay Programmer\n" +
+                "Multiplayer & Network Architect\n" +
+                "2D / 3D Artist & Modeler  •  UI / UX Designer\n" +
+                "Sound & Music Director  •  Map & Economy Balancing\n\n" +
+                "<size=92%>Everything in Conqueror of Dimension was crafted by Yusuf Yazan.</size>";
 
-            TextMeshProUGUI creditsTxt = NotebookUITheme.CreateText("CreditsText", box, credits, 17f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            TextMeshProUGUI creditsTxt = NotebookUITheme.CreateText("CreditsText", creditsBox, credits, 17.5f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
             NotebookUITheme.StretchFull(creditsTxt.rectTransform, 14f);
 
-            Button backBtn = NotebookUITheme.CreateButton("AboutBackBtn", aboutPanel, "Back", () => ShowPage(MenuPage.Home), 16f);
+            // Testers (Test Ediciler) Kutusu
+            RectTransform testersBox = NotebookUITheme.CreatePanel("TestersBox", aboutPanel, NotebookUITheme.CardSurface, true);
+            SetAnchors(testersBox, 0.06f, 0.18f, 0.94f, 0.76f);
+
+            string testers =
+                $"<size=125%><b>{L.T("TESTERS", "TEST EDİCİLER")}</b></size>\n\n" +
+                "Yusuf Yazan\n" +
+                "Arif Güneş Usta\n" +
+                "Sudenaz Merve Sıgırta\n" +
+                "Bilal Sarıtaş\n" +
+                "Mehmet Şa\n" +
+                "Yusuf Talha Şahintürk";
+
+            TextMeshProUGUI testersTxt = NotebookUITheme.CreateText("TestersText", testersBox, testers, 19f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            NotebookUITheme.StretchFull(testersTxt.rectTransform, 16f);
+            testersBox.gameObject.SetActive(false);
+
+            // Alt Butonlar: Sol = Testers (Test Ediciler), Sağ = Back (Geri)
+            TextMeshProUGUI testersBtnLabel = null;
+            Button testersBtn = NotebookUITheme.CreateButton("AboutTestersBtn", aboutPanel, L.T("Testers", "Testers (Test Ediciler)"), () =>
+            {
+                bool showTesters = !testersBox.gameObject.activeSelf;
+                testersBox.gameObject.SetActive(showTesters);
+                creditsBox.gameObject.SetActive(!showTesters);
+                if (testersBtnLabel != null)
+                    testersBtnLabel.text = showTesters ? L.T("Credits", "Yapımcılar") : L.T("Testers", "Testers (Test Ediciler)");
+            }, 15.5f, NotebookUITheme.ButtonSelected, Color.white);
+            testersBtnLabel = testersBtn.GetComponentInChildren<TextMeshProUGUI>();
+            SetAnchors(testersBtn.GetComponent<RectTransform>(), 0.10f, 0.04f, 0.48f, 0.14f);
+
+            Button backBtn = NotebookUITheme.CreateButton("AboutBackBtn", aboutPanel, "Back", () =>
+            {
+                testersBox.gameObject.SetActive(false);
+                creditsBox.gameObject.SetActive(true);
+                if (testersBtnLabel != null)
+                    testersBtnLabel.text = L.T("Testers", "Testers (Test Ediciler)");
+                ShowPage(MenuPage.Home);
+            }, 15.5f);
             aboutBackLabel = backBtn.GetComponentInChildren<TextMeshProUGUI>();
-            SetAnchors(backBtn.GetComponent<RectTransform>(), 0.30f, 0.05f, 0.70f, 0.15f);
+            SetAnchors(backBtn.GetComponent<RectTransform>(), 0.52f, 0.04f, 0.90f, 0.14f);
+        }
+
+        private static void CreateCircularLogo(Transform parent, string resourcePath, string objName, float x0, float y0, float x1, float y1)
+        {
+            Texture2D tex = Resources.Load<Texture2D>(resourcePath);
+            if (tex == null) return;
+
+            GameObject maskGo = new GameObject(objName + "_Mask", typeof(RectTransform), typeof(Image), typeof(Mask));
+            maskGo.transform.SetParent(parent, false);
+            RectTransform maskRt = maskGo.GetComponent<RectTransform>();
+            SetAnchors(maskRt, x0, y0, x1, y1);
+
+            Image maskImg = maskGo.GetComponent<Image>();
+            maskImg.sprite = GetCircleMaskSprite();
+            maskImg.raycastTarget = false;
+            Mask mask = maskGo.GetComponent<Mask>();
+            mask.showMaskGraphic = false;
+
+            GameObject imgGo = new GameObject(objName, typeof(RectTransform), typeof(RawImage));
+            imgGo.transform.SetParent(maskRt, false);
+            NotebookUITheme.StretchFull(imgGo.GetComponent<RectTransform>(), 0f);
+            RawImage ri = imgGo.GetComponent<RawImage>();
+            ri.texture = tex;
+            ri.raycastTarget = false;
+
+            AspectRatioFitter arf = imgGo.AddComponent<AspectRatioFitter>();
+            arf.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            arf.aspectRatio = (float)tex.width / Mathf.Max(1, tex.height);
+        }
+
+        private static Sprite cachedCircleMaskSprite;
+        private static Sprite GetCircleMaskSprite()
+        {
+            if (cachedCircleMaskSprite != null) return cachedCircleMaskSprite;
+            const int size = 128;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            float r = size * 0.5f;
+            Color32[] pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) - r;
+                    float dy = (y + 0.5f) - r;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = Mathf.Clamp01((r - dist) * 1.5f);
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            cachedCircleMaskSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+            return cachedCircleMaskSprite;
         }
 
         private RectTransform CreateCenteredCard(string name, float x0, float y0, float x1, float y1)
@@ -965,6 +1054,7 @@ namespace ConquerorOfDimension.UI
             s.allianceMode = createAllianceMode;
             s.allianceType = GetAllianceDisplay(createAllianceMode);
             s.allowBetrayal = createAllowBetrayal;
+            s.eliminateOnCapitalLoss = createEliminateOnCapitalLoss;
             s.firstDayDurationInSeconds = createFirstDayMinutes * 60;
             s.dayDurationInSeconds = createDayMinutes * 60;
             s.regionsPerPlayerInDraft = createDraftRegions;
@@ -1080,6 +1170,7 @@ namespace ConquerorOfDimension.UI
             homeButtonLabels[2].text = L.T("Settings", "Ayarlar");
             homeButtonLabels[3].text = L.T("About", "Hakkında");
             homeButtonLabels[4].text = L.T("Exit", "Çıkış");
+            if (tutorialButtonLabel != null) tutorialButtonLabel.text = L.T("Tutorial", "Öğretici");
 
             createTitleText.text = L.T("CREATE NEW ROOM", "YENİ ODA KUR");
             startResourcesHeaderText.text = L.T(
@@ -1118,6 +1209,10 @@ namespace ConquerorOfDimension.UI
             createPlayersValueText.text = $"{createPlayerCount} {L.T("Players", "Oyuncular")}";
             createAllianceValueText.text = GetAllianceDisplay(createAllianceMode);
             createBetrayalValueText.text = createAllowBetrayal ? L.T("ON (Allowed)", "AÇIK (İhanet Var)") : L.T("OFF (Fixed)", "KAPALI (Sabit)");
+            if (createCapRuleValueText != null)
+                createCapRuleValueText.text = createEliminateOnCapitalLoss
+                    ? L.T("Yes (Fast Game)", "Evet (Hızlı Oyun)")
+                    : L.T("No (Transfer Capital)", "Hayır (Başkent Taşınır)");
             if (createFirstDayDurationValueText != null)
                 createFirstDayDurationValueText.text = $"{createFirstDayMinutes} {L.T("Min", "Dakika")}";
             createDurationValueText.text = $"{createDayMinutes} {L.T("Min", "Dakika")}";
@@ -1208,6 +1303,33 @@ namespace ConquerorOfDimension.UI
             SetButtonSelected(langPtBtn, L.CurrentLanguage == GameLanguage.Portuguese);
             SetButtonSelected(langKoBtn, L.CurrentLanguage == GameLanguage.Korean);
             SetButtonSelected(langJaBtn, L.CurrentLanguage == GameLanguage.Japanese);
+            SetButtonSelected(langPtBrBtn, L.CurrentLanguage == GameLanguage.BrazilianPortuguese);
+            SetButtonSelected(langEsLatamBtn, L.CurrentLanguage == GameLanguage.LatinAmericanSpanish);
+
+            if (controlsHeaderText != null)
+                controlsHeaderText.text = L.T("CONTROLS & KEYBINDINGS", "TUŞLAR VE KONTROLLER");
+            if (controlsBodyText != null)
+            {
+                controlsBodyText.text = L.T(
+                    "• <b>W / A / S / D</b> or Arrow Keys: Move camera across map\n" +
+                    "• <b>Mouse Wheel</b>: Zoom in / out\n" +
+                    "• <b>Right / Middle Drag</b>: Pan map camera\n" +
+                    "• <b>Left Click</b>: Select region, settlement or wall\n" +
+                    "• <b>Double Click</b>: Open settlement view / demolish wall\n" +
+                    "• <b>R</b>: Rotate Harbor or Bridge while placing\n" +
+                    "• <b>Enter</b>: Open chat / view history / send message\n" +
+                    "• <b>Tab</b>: Switch chat channel (ALL / TEAM)\n" +
+                    "• <b>Esc</b>: Open Game Menu or cancel placement",
+                    "• <b>W / A / S / D</b> veya Ok Tuşları: Haritada kamera hareketi\n" +
+                    "• <b>Fare Tekerleği</b>: Yakınlaştır / Uzaklaştır\n" +
+                    "• <b>Sağ / Orta Fare Sürükle</b>: Haritayı kaydır\n" +
+                    "• <b>Sol Tık</b>: Bölge, yerleşke veya duvar seç\n" +
+                    "• <b>Çift Tık</b>: Yerleşke iç görünümü aç / duvar yık\n" +
+                    "• <b>R</b>: Liman veya Köprü kurarken yönünü döndür\n" +
+                    "• <b>Enter</b>: Sohbeti aç / geçmişi gör / mesaj gönder\n" +
+                    "• <b>Tab</b>: Sohbet kanalını değiştir (GENEL / TAKIM)\n" +
+                    "• <b>Esc</b>: Oyun menüsünü aç / kapat veya işlemi iptal et");
+            }
         }
 
         private void RefreshLobbyUI()
@@ -1296,6 +1418,33 @@ namespace ConquerorOfDimension.UI
             rt.anchorMax = new Vector2(x1, y1);
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
+        }
+
+        private void StartTutorialMatch()
+        {
+            if (RoomSettings.Instance != null)
+            {
+                string localName = playerNameInput != null && !string.IsNullOrWhiteSpace(playerNameInput.text)
+                    ? playerNameInput.text.Trim()
+                    : PlayerPrefs.GetString("COD_PlayerName", "Commander");
+
+                RoomSettings.Instance.isTutorialMode = true;
+                RoomSettings.Instance.maxPlayers = 2;
+                RoomSettings.Instance.regionsPerPlayerInDraft = 1;
+                RoomSettings.Instance.selectedMapPreset = MapPreset.TutorialIsland2;
+                RoomSettings.Instance.allianceMode = AllianceMode.Teams1v1;
+                RoomSettings.Instance.allowBetrayal = false;
+                RoomSettings.Instance.eliminateOnCapitalLoss = true;
+                RoomSettings.Instance.firstDayDurationInSeconds = 3600;
+                RoomSettings.Instance.dayDurationInSeconds = 3600;
+                RoomSettings.Instance.startingResources = new ResourceBundle(400, 400, 200, 50, 100);
+                RoomSettings.Instance.playerNames[0] = localName;
+                RoomSettings.Instance.playerNames[1] = L.T("Bot Commander", "Bot Komutan");
+                RoomSettings.Instance.playerColorIndices[0] = 1; // Mavi
+                RoomSettings.Instance.playerColorIndices[1] = 0; // Kırmızı
+            }
+
+            OnlineSessionManager.Instance?.StartOfflineLocalMatch();
         }
 
         private static void QuitGame()

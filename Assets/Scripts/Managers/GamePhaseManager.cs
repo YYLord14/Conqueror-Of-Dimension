@@ -53,6 +53,8 @@ namespace ConquerorOfDimension.Managers
         public List<TreatyHistoryEntry> TreatyHistory { get; } = new List<TreatyHistoryEntry>();
         public List<DiplomaticProposal> PendingProposals { get; } = new List<DiplomaticProposal>();
         public List<ActiveTributeTreaty> ActiveTributeTreaties { get; } = new List<ActiveTributeTreaty>();
+        public List<ActiveCeasefireEntry> ActiveCeasefires { get; } = new List<ActiveCeasefireEntry>();
+        public LiveTreatySession ActiveNegotiation { get; private set; }
 
         public GamePhase CurrentPhase => currentPhase;
         public int CurrentDay => currentDay;
@@ -75,6 +77,7 @@ namespace ConquerorOfDimension.Managers
         public event Action<int> OnGameOver;
         public event Action OnLast15SecondsWarning;
         public event Action<BattleState, float> OnBattleConfirmationTick;
+        public event Action<LiveTreatySession> OnNegotiationUpdated;
 
         public int WinnerPlayerId { get; private set; } = -1;
 
@@ -124,6 +127,24 @@ namespace ConquerorOfDimension.Managers
             {
                 gameObject.AddComponent<ConquerorOfDimension.UI.InGameChatManager>();
             }
+            if (FindObjectOfType<ConquerorOfDimension.UI.LiveDiplomacyModalUI>() == null)
+            {
+                gameObject.AddComponent<ConquerorOfDimension.UI.LiveDiplomacyModalUI>();
+            }
+            if (RoomSettings.Instance != null && RoomSettings.Instance.isTutorialMode &&
+                FindObjectOfType<ConquerorOfDimension.UI.TutorialManager>() == null)
+            {
+                gameObject.AddComponent<ConquerorOfDimension.UI.TutorialManager>();
+            }
+        }
+
+        public void GrantBonusResources(int playerId, ResourceBundle bonus)
+        {
+            PlayerState ps = GetPlayer(playerId);
+            if (ps == null) return;
+            ps.resources.Add(bonus);
+            SyncLocalResourceUI();
+            OnWorldStateChanged?.Invoke();
         }
 
         private void Update()
@@ -161,6 +182,8 @@ namespace ConquerorOfDimension.Managers
             TreatyHistory.Clear();
             PendingProposals.Clear();
             ActiveTributeTreaties.Clear();
+            ActiveCeasefires.Clear();
+            ActiveNegotiation = null;
 
             int playerCount = 4;
             ResourceBundle startResources = new ResourceBundle(300, 300, 150, 0, 50);
@@ -193,24 +216,55 @@ namespace ConquerorOfDimension.Managers
                 allRegions.AddRange(FindObjectsOfType<Region>(true));
             }
 
-            EnsureRuntimeCaptainGuildInCatalog();
+            EnsureRuntimeExtraBuildingsInCatalog();
             SetPhase(GamePhase.Draft);
         }
 
-        private void EnsureRuntimeCaptainGuildInCatalog()
+        private void EnsureRuntimeExtraBuildingsInCatalog()
         {
             if (catalog == null || catalog.buildings == null) return;
-            for (int i = 0; i < catalog.buildings.Count; i++)
+
+            // Meclis Binası ve eski tekli dönüşüm localarını kaldır
+            catalog.buildings.RemoveAll(b => b != null && (
+                b.buildingId == "council_hall" ||
+                b.buildingId == "wood_guild" ||
+                b.buildingId == "stone_guild" ||
+                b.buildingId == "food_guild" ||
+                b.buildingId == "iron_guild" ||
+                b.buildingId == "gold_guild"));
+
+            if (!catalog.buildings.Exists(b => b != null && b.buildingId == "trade_guild"))
             {
-                if (catalog.buildings[i] != null && catalog.buildings[i].buildingId == "captain_guild")
-                    return;
+                BuildingDefinitionSO tradeGuild = ScriptableObject.CreateInstance<BuildingDefinitionSO>();
+                tradeGuild.buildingId = "trade_guild";
+                tradeGuild.displayName = "Ticaret Locası";
+                tradeGuild.category = BuildingCategory.Political;
+                tradeGuild.buildCost = new ResourceBundle(100, 0, 0, 0, 20);
+                tradeGuild.unlocksTrade = true;
+                catalog.buildings.Add(tradeGuild);
             }
-            BuildingDefinitionSO capGuild = ScriptableObject.CreateInstance<BuildingDefinitionSO>();
-            capGuild.buildingId = "captain_guild";
-            capGuild.displayName = "Kaptan Locası";
-            capGuild.category = BuildingCategory.Political;
-            capGuild.buildCost = new ResourceBundle(100, 0, 0, 0, 20);
-            catalog.buildings.Add(capGuild);
+
+            if (!catalog.buildings.Exists(b => b != null && b.buildingId == "captain_guild"))
+            {
+                BuildingDefinitionSO capGuild = ScriptableObject.CreateInstance<BuildingDefinitionSO>();
+                capGuild.buildingId = "captain_guild";
+                capGuild.displayName = "Kaptan Locası";
+                capGuild.category = BuildingCategory.Political;
+                capGuild.buildCost = new ResourceBundle(100, 0, 0, 0, 20);
+                catalog.buildings.Add(capGuild);
+            }
+
+            if (!catalog.buildings.Exists(b => b != null && b.buildingId == "timber_camp"))
+            {
+                BuildingDefinitionSO timberCamp = ScriptableObject.CreateInstance<BuildingDefinitionSO>();
+                timberCamp.buildingId = "timber_camp";
+                timberCamp.displayName = "Kereste Kampı";
+                timberCamp.category = BuildingCategory.Economy;
+                timberCamp.buildCost = new ResourceBundle(340, 0, 0, 100, 0);
+                timberCamp.requiredWorkers = 5;
+                timberCamp.dailyIncome = new ResourceBundle(300, 0, 0, 0, 0);
+                catalog.buildings.Add(timberCamp);
+            }
         }
 
         public void SetLocalPlayerId(int playerId)
@@ -1136,10 +1190,20 @@ namespace ConquerorOfDimension.Managers
             }
 
             PlayerState targetOwner = GetPlayer(targetHarbor.ownerPlayerId);
-            if (targetOwner != null && !player.IsAlliedWith(targetOwner) && !player.IsAtWarWith(targetOwner))
+            if (targetOwner != null && !player.IsAlliedWith(targetOwner))
             {
-                reason = L.T($"Declare War on {GetPlayerDisplayName(targetOwner.playerId)} first!", $"Önce {GetPlayerDisplayName(targetOwner.playerId)} ülkesine Savaş Açın!");
-                return false;
+                int cfDays = GetCeasefireRemainingDays(player.playerId, targetOwner.playerId);
+                if (cfDays > 0)
+                {
+                    reason = L.T($"Ceasefire active with {GetPlayerDisplayName(targetOwner.playerId)} ({cfDays}d left)!",
+                        $"{GetPlayerDisplayName(targetOwner.playerId)} ile ateşkes aktif ({cfDays} gün kaldı)!");
+                    return false;
+                }
+                if (!player.IsAtWarWith(targetOwner))
+                {
+                    reason = L.T($"Declare War on {GetPlayerDisplayName(targetOwner.playerId)} first!", $"Önce {GetPlayerDisplayName(targetOwner.playerId)} ülkesine Savaş Açın!");
+                    return false;
+                }
             }
 
             Region fromReg = GetRegionById(fleet.currentRegionId);
@@ -1190,19 +1254,308 @@ namespace ConquerorOfDimension.Managers
                 return false;
             }
 
-            int actualCost = player.GetAdjustedConversionCost(sourceAmount);
-            if (player.resources.Get(source) < actualCost)
+            if (!player.HasBuildingAnywhere("trade_guild"))
             {
-                reason = L.T($"Not enough {L.Res(source)} (inflation requires {actualCost}).", $"Yetersiz {L.Res(source)} (enflasyon nedeniyle {actualCost} gerekli).");
+                reason = L.T("Build a Trade Guild first to convert resources.", "Kaynak dönüşümü için önce Ticaret Locası inşa etmelisiniz.");
                 return false;
             }
 
-            player.resources.Add(source, -actualCost);
-            player.resources.Add(target, targetAmount);
-            player.domesticConversionCount++;
+            if (player.resources.Get(source) < sourceAmount)
+            {
+                reason = L.T($"Not enough {L.Res(source)} (need {sourceAmount}).", $"Yetersiz {L.Res(source)} ({sourceAmount} gerekli).");
+                return false;
+            }
+
+            int actualOutput = player.GetInflatedOutputAmount(source, target, targetAmount);
+            player.resources.Add(source, -sourceAmount);
+            player.resources.Add(target, actualOutput);
+            player.IncrementConversionCount(source, target);
             SyncLocalResourceUI();
             OnWorldStateChanged?.Invoke();
             reason = string.Empty;
+            return true;
+        }
+
+        // === Eş Zamanlı Canlı Anlaşma Masası & Süreli Ateşkes ===
+
+        public int GetCeasefireRemainingDays(int playerA, int playerB)
+        {
+            for (int i = 0; i < ActiveCeasefires.Count; i++)
+            {
+                if (ActiveCeasefires[i].Matches(playerA, playerB) && ActiveCeasefires[i].remainingDays > 0)
+                    return ActiveCeasefires[i].remainingDays;
+            }
+            return 0;
+        }
+
+        public bool TryOpenNegotiation(int targetPlayerId, out string reason)
+        {
+            reason = string.Empty;
+            if (currentPhase != GamePhase.Planning)
+            {
+                reason = L.T("Negotiations are only available during Planning phase.", "Anlaşmalar yalnızca Planlama fazında yapılabilir.");
+                return false;
+            }
+            if (targetPlayerId == localPlayerId)
+            {
+                reason = L.T("Cannot negotiate with yourself.", "Kendinizle anlaşma yapamazsınız.");
+                return false;
+            }
+
+            if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline)
+            {
+                NetworkGameBridge.Instance.SubmitAction(new NetActionPacket
+                {
+                    type = (int)NetActionType.OpenNegotiation,
+                    playerId = localPlayerId,
+                    intArg1 = targetPlayerId
+                });
+                return true;
+            }
+
+            return ExecuteOpenNegotiationAuthoritative(localPlayerId, targetPlayerId, out reason);
+        }
+
+        public bool ExecuteOpenNegotiationAuthoritative(int initiatorId, int targetId, out string reason)
+        {
+            PlayerState a = GetPlayer(initiatorId);
+            PlayerState b = GetPlayer(targetId);
+            if (a == null || b == null || a == b)
+            {
+                reason = L.T("Invalid negotiation target.", "Geçersiz anlaşma hedefi.");
+                return false;
+            }
+
+            ActiveNegotiation = new LiveTreatySession
+            {
+                sessionId = Guid.NewGuid().ToString("N"),
+                playerAId = initiatorId,
+                playerBId = targetId,
+                ceasefireDays = 5,
+                tributeDays = 5,
+                tributePayerId = initiatorId,
+                tributeResource = ResourceType.Gold,
+                isActive = true
+            };
+            OnNegotiationUpdated?.Invoke(ActiveNegotiation);
+            reason = string.Empty;
+            return true;
+        }
+
+        public bool TryUpdateNegotiation(LiveTreatySession updated)
+        {
+            if (updated == null) return false;
+            if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline)
+            {
+                NetworkGameBridge.Instance.SubmitAction(new NetActionPacket
+                {
+                    type = (int)NetActionType.UpdateNegotiation,
+                    playerId = localPlayerId,
+                    strArg = JsonUtility.ToJson(updated)
+                });
+                return true;
+            }
+            return ExecuteUpdateNegotiationAuthoritative(localPlayerId, updated, out _);
+        }
+
+        public bool ExecuteUpdateNegotiationAuthoritative(int actorId, LiveTreatySession updated, out string reason)
+        {
+            if (ActiveNegotiation == null || !ActiveNegotiation.isActive || updated == null)
+            {
+                reason = L.T("No active negotiation.", "Aktif anlaşma yok.");
+                return false;
+            }
+
+            ActiveNegotiation.offerFromA = updated.offerFromA;
+            ActiveNegotiation.offerFromB = updated.offerFromB;
+            ActiveNegotiation.includeCeasefire = updated.includeCeasefire;
+            ActiveNegotiation.ceasefireDays = Mathf.Clamp(updated.ceasefireDays, 1, 15);
+            ActiveNegotiation.includeAlliance = updated.includeAlliance;
+            ActiveNegotiation.includePeace = updated.includePeace;
+            ActiveNegotiation.includeTribute = updated.includeTribute;
+            ActiveNegotiation.tributePayerId = updated.tributePayerId;
+            ActiveNegotiation.tributeResource = updated.tributeResource;
+            ActiveNegotiation.tributeDailyAmount = Mathf.Max(0, updated.tributeDailyAmount);
+            ActiveNegotiation.tributeDays = Mathf.Clamp(updated.tributeDays, 1, 15);
+            // Herhangi bir madde değiştiğinde onayları sıfırla
+            ActiveNegotiation.acceptedByA = false;
+            ActiveNegotiation.acceptedByB = false;
+
+            OnNegotiationUpdated?.Invoke(ActiveNegotiation);
+            reason = string.Empty;
+            return true;
+        }
+
+        public bool TryConfirmNegotiation(out string reason)
+        {
+            reason = string.Empty;
+            if (ActiveNegotiation == null || !ActiveNegotiation.isActive)
+            {
+                reason = L.T("No active negotiation.", "Aktif anlaşma yok.");
+                return false;
+            }
+
+            if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline)
+            {
+                NetworkGameBridge.Instance.SubmitAction(new NetActionPacket
+                {
+                    type = (int)NetActionType.ConfirmNegotiation,
+                    playerId = localPlayerId
+                });
+                return true;
+            }
+
+            return ExecuteConfirmNegotiationAuthoritative(localPlayerId, out reason);
+        }
+
+        public bool ExecuteConfirmNegotiationAuthoritative(int actorId, out string reason)
+        {
+            reason = string.Empty;
+            if (ActiveNegotiation == null || !ActiveNegotiation.isActive)
+            {
+                reason = L.T("No active negotiation.", "Aktif anlaşma yok.");
+                return false;
+            }
+
+            bool isOnline = NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline;
+            if (actorId == ActiveNegotiation.playerAId) ActiveNegotiation.acceptedByA = true;
+            if (actorId == ActiveNegotiation.playerBId) ActiveNegotiation.acceptedByB = true;
+
+            if (!isOnline)
+            {
+                // Çevrimdışı / yerel testte doğrudan iki taraf onaylamış gibi uygula
+                ActiveNegotiation.acceptedByA = true;
+                ActiveNegotiation.acceptedByB = true;
+            }
+
+            if (!(ActiveNegotiation.acceptedByA && ActiveNegotiation.acceptedByB))
+            {
+                OnNegotiationUpdated?.Invoke(ActiveNegotiation);
+                return true;
+            }
+
+            LiveTreatySession s = ActiveNegotiation;
+            PlayerState pA = GetPlayer(s.playerAId);
+            PlayerState pB = GetPlayer(s.playerBId);
+            if (pA == null || pB == null)
+            {
+                reason = L.T("Player not found.", "Oyuncu bulunamadı.");
+                return false;
+            }
+
+            if (!pA.resources.CanAfford(s.offerFromA))
+            {
+                s.acceptedByA = false;
+                s.acceptedByB = false;
+                reason = L.T($"{GetPlayerDisplayName(pA.playerId)} cannot afford offered resources!",
+                    $"{GetPlayerDisplayName(pA.playerId)} teklif edilen kaynaklara sahip değil!");
+                OnNegotiationUpdated?.Invoke(s);
+                return false;
+            }
+            if (!pB.resources.CanAfford(s.offerFromB))
+            {
+                s.acceptedByA = false;
+                s.acceptedByB = false;
+                reason = L.T($"{GetPlayerDisplayName(pB.playerId)} cannot afford offered resources!",
+                    $"{GetPlayerDisplayName(pB.playerId)} teklif edilen kaynaklara sahip değil!");
+                OnNegotiationUpdated?.Invoke(s);
+                return false;
+            }
+
+            // Doğrudan kaynak transferi (Ticaret antlaşması veya Loca şartı yok)
+            pA.resources.TrySpend(s.offerFromA);
+            pB.resources.Add(s.offerFromA);
+            pB.resources.TrySpend(s.offerFromB);
+            pA.resources.Add(s.offerFromB);
+
+            List<string> summaryPartsEn = new List<string>();
+            List<string> summaryPartsTr = new List<string>();
+
+            if (s.includeCeasefire)
+            {
+                int days = Mathf.Clamp(s.ceasefireDays, 1, 15);
+                ActiveCeasefires.RemoveAll(c => c.Matches(pA.playerId, pB.playerId));
+                ActiveCeasefires.Add(new ActiveCeasefireEntry
+                {
+                    playerAId = pA.playerId,
+                    playerBId = pB.playerId,
+                    remainingDays = days
+                });
+                pA.SetTreaty(pB.playerId, TreatyType.Ceasefire, true);
+                pB.SetTreaty(pA.playerId, TreatyType.Ceasefire, true);
+                pA.SetTreaty(pB.playerId, TreatyType.War, false);
+                pB.SetTreaty(pA.playerId, TreatyType.War, false);
+                summaryPartsEn.Add($"Ceasefire ({days}d)");
+                summaryPartsTr.Add($"Ateşkes ({days} gün)");
+            }
+
+            if (s.includeAlliance)
+            {
+                pA.SetTreaty(pB.playerId, TreatyType.Alliance, true);
+                pB.SetTreaty(pA.playerId, TreatyType.Alliance, true);
+                pA.SetTreaty(pB.playerId, TreatyType.War, false);
+                pB.SetTreaty(pA.playerId, TreatyType.War, false);
+                summaryPartsEn.Add("Alliance");
+                summaryPartsTr.Add("İttifak");
+            }
+
+            if (s.includePeace)
+            {
+                pA.SetTreaty(pB.playerId, TreatyType.War, false);
+                pB.SetTreaty(pA.playerId, TreatyType.War, false);
+                summaryPartsEn.Add("Peace");
+                summaryPartsTr.Add("Barış");
+            }
+
+            if (s.includeTribute && s.tributeDailyAmount > 0)
+            {
+                int payerId = s.tributePayerId == pB.playerId ? pB.playerId : pA.playerId;
+                int recvId = payerId == pA.playerId ? pB.playerId : pA.playerId;
+                int tDays = Mathf.Clamp(s.tributeDays, 1, 15);
+                ActiveTributeTreaties.Add(new ActiveTributeTreaty
+                {
+                    treatyId = Guid.NewGuid().ToString("N"),
+                    payerPlayerId = payerId,
+                    receiverPlayerId = recvId,
+                    resourceType = s.tributeResource,
+                    dailyAmount = s.tributeDailyAmount,
+                    remainingDays = tDays
+                });
+                summaryPartsEn.Add($"Tribute {s.tributeDailyAmount} {s.tributeResource}/d ({tDays}d)");
+                summaryPartsTr.Add($"Haraç {s.tributeDailyAmount} {L.Res(s.tributeResource)}/g ({tDays} gün)");
+            }
+
+            string enClauses = summaryPartsEn.Count > 0 ? string.Join(" + ", summaryPartsEn) : "Resource Exchange";
+            string trClauses = summaryPartsTr.Count > 0 ? string.Join(" + ", summaryPartsTr) : "Kaynak Takası";
+            LogTreatyHistory(
+                $"{GetPlayerDisplayName(pA.playerId)} <-> {GetPlayerDisplayName(pB.playerId)}: {enClauses}",
+                $"{GetPlayerDisplayName(pA.playerId)} <-> {GetPlayerDisplayName(pB.playerId)}: {trClauses}");
+
+            ActiveNegotiation = null;
+            OnNegotiationUpdated?.Invoke(null);
+            SyncLocalResourceUI();
+            OnWorldStateChanged?.Invoke();
+            return true;
+        }
+
+        public bool TryCloseNegotiation()
+        {
+            if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsOnline)
+            {
+                NetworkGameBridge.Instance.SubmitAction(new NetActionPacket
+                {
+                    type = (int)NetActionType.CloseNegotiation,
+                    playerId = localPlayerId
+                });
+                return true;
+            }
+            return ExecuteCloseNegotiationAuthoritative(localPlayerId);
+        }
+
+        public bool ExecuteCloseNegotiationAuthoritative(int actorId)
+        {
+            ActiveNegotiation = null;
+            OnNegotiationUpdated?.Invoke(null);
             return true;
         }
 
@@ -1614,6 +1967,12 @@ namespace ConquerorOfDimension.Managers
                     return false;
                 }
             }
+            int cfDays = GetCeasefireRemainingDays(local.playerId, target.playerId);
+            if (cfDays > 0)
+            {
+                reason = L.T($"Cannot declare war during ceasefire ({cfDays} days left).", $"Ateşkes sürerken savaş açılamaz ({cfDays} gün kaldı).");
+                return false;
+            }
             reason = string.Empty;
             return TryDeclareWarForDeniedPassage(targetPlayerId);
         }
@@ -1694,11 +2053,6 @@ namespace ConquerorOfDimension.Managers
             }
 
             bool allowBetrayal = RoomSettings.Instance != null && RoomSettings.Instance.allowBetrayal;
-            if (!local.HasBuildingAnywhere("council_hall"))
-            {
-                reason = L.T("Build a Council Hall first to sign treaties.", "Antlaşmalar için önce Meclis Binası inşa etmelisiniz.");
-                return false;
-            }
 
             if (local.IsAlliedWith(target))
             {
@@ -1758,12 +2112,6 @@ namespace ConquerorOfDimension.Managers
             if (local == null || target == null || local == target)
             {
                 reason = L.T("Invalid target.", "Geçersiz hedef.");
-                return false;
-            }
-
-            if (!local.HasBuildingAnywhere("council_hall"))
-            {
-                reason = L.T("Build a Council Hall first.", "Önce Meclis Binası kurun.");
                 return false;
             }
 
@@ -1923,6 +2271,13 @@ namespace ConquerorOfDimension.Managers
             PlayerState targetOwner = ownerIdForWar != -1 ? GetPlayer(ownerIdForWar) : null;
             if (targetOwner != null && targetOwner != player && !player.IsAlliedWith(targetOwner))
             {
+                int cfDays = GetCeasefireRemainingDays(player.playerId, targetOwner.playerId);
+                if (cfDays > 0)
+                {
+                    reason = L.T($"Ceasefire active with {GetPlayerDisplayName(targetOwner.playerId)} ({cfDays}d left)!",
+                        $"{GetPlayerDisplayName(targetOwner.playerId)} ile ateşkes aktif ({cfDays} gün kaldı)!");
+                    return false;
+                }
                 if (!player.IsAtWarWith(targetOwner))
                 {
                     reason = L.T($"Declare War on {GetPlayerDisplayName(targetOwner.playerId)} first before attacking!",
@@ -2814,10 +3169,11 @@ namespace ConquerorOfDimension.Managers
                 }
                 RefreshSettlementVisual(order.targetSettlement);
 
-                // Başkent kaybedildiyse: başka Kale veya Şehir varsa devret, yoksa oyuncu direkt yenilir
+                // Başkent kaybedildiyse: oda ayarında "Başkent Yıkılınca Bitsin" seçiliyse direkt ele, değilse başka Kale/Şehre devret
                 if (wasCapital && oldOwner != null)
                 {
-                    SettlementInstance successor = FindCapitalSuccessor(oldOwner);
+                    bool elimOnCap = RoomSettings.Instance != null && RoomSettings.Instance.eliminateOnCapitalLoss;
+                    SettlementInstance successor = elimOnCap ? null : FindCapitalSuccessor(oldOwner);
                     if (successor != null)
                     {
                         SettlementDefinitionSO capDef = catalog != null ? catalog.GetSettlement(SettlementType.Capital) : null;
@@ -2967,6 +3323,12 @@ namespace ConquerorOfDimension.Managers
 
         private void FinalizeDayAndStartNext()
         {
+            // Süreli Ateşkes antlaşmalarını güncelle
+            for (int i = ActiveCeasefires.Count - 1; i >= 0; i--)
+            {
+                ActiveCeaseentryTick(i);
+            }
+
             // Aktif Haraçlı Ateşkes antlaşmalarını uygula
             for (int i = ActiveTributeTreaties.Count - 1; i >= 0; i--)
             {
@@ -3037,6 +3399,20 @@ namespace ConquerorOfDimension.Managers
             currentDay++;
             OnDayChanged?.Invoke(currentDay);
             StartPlanningPhase();
+        }
+
+        private void ActiveCeaseentryTick(int i)
+        {
+            ActiveCeasefireEntry cf = ActiveCeasefires[i];
+            cf.remainingDays--;
+            if (cf.remainingDays <= 0)
+            {
+                ActiveCeasefires.RemoveAt(i);
+                PlayerState pA = GetPlayer(cf.playerAId);
+                PlayerState pB = GetPlayer(cf.playerBId);
+                pA?.SetTreaty(cf.playerBId, TreatyType.Ceasefire, false);
+                pB?.SetTreaty(cf.playerAId, TreatyType.Ceasefire, false);
+            }
         }
 
         private void SetPhase(GamePhase phase)

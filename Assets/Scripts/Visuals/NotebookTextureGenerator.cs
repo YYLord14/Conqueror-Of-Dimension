@@ -193,7 +193,7 @@ namespace ConquerorOfDimension.Visuals
                         Color32[] px = src.GetPixels32();
                         for (int i = 0; i < px.Length; i++)
                         {
-                            if (px[i].r > 244 && px[i].g > 244 && px[i].b > 244)
+                            if (px[i].r > 240 && px[i].g > 240 && px[i].b > 240)
                                 px[i].a = 0;
                         }
                         Texture2D clean = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);

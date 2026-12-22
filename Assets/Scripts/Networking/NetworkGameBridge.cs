@@ -38,7 +38,11 @@ namespace ConquerorOfDimension.Networking
         BuildBridge = 24,
         BuildMapWall = 25,
         RequestEdgePassage = 26,
-        RespondEdgePassage = 27
+        RespondEdgePassage = 27,
+        OpenNegotiation = 28,
+        UpdateNegotiation = 29,
+        CloseNegotiation = 30,
+        ConfirmNegotiation = 31
     }
 
     [Serializable]
@@ -185,7 +189,7 @@ namespace ConquerorOfDimension.Networking
 
         private void SendPacketToServer(NetActionPacket packet)
         {
-            using (FastBufferWriter writer = new FastBufferWriter(512, Allocator.Temp))
+            using (FastBufferWriter writer = new FastBufferWriter(2048, Allocator.Temp))
             {
                 writer.WriteValueSafe(JsonUtility.ToJson(packet));
                 NetworkManager.Singleton.CustomMessagingManager.SendNamedMessage(
@@ -195,7 +199,7 @@ namespace ConquerorOfDimension.Networking
 
         private void SendPacketToClient(ulong clientId, NetActionPacket packet)
         {
-            using (FastBufferWriter writer = new FastBufferWriter(512, Allocator.Temp))
+            using (FastBufferWriter writer = new FastBufferWriter(2048, Allocator.Temp))
             {
                 writer.WriteValueSafe(JsonUtility.ToJson(packet));
                 NetworkManager.Singleton.CustomMessagingManager.SendNamedMessage(
@@ -210,7 +214,7 @@ namespace ConquerorOfDimension.Networking
             for (int i = 0; i < ids.Count; i++)
             {
                 if (ids[i] == NetworkManager.ServerClientId) continue;
-                using (FastBufferWriter writer = new FastBufferWriter(512, Allocator.Temp))
+                using (FastBufferWriter writer = new FastBufferWriter(2048, Allocator.Temp))
                 {
                     writer.WriteValueSafe(json);
                     NetworkManager.Singleton.CustomMessagingManager.SendNamedMessage(
@@ -392,6 +396,21 @@ namespace ConquerorOfDimension.Networking
 
                 case NetActionType.RespondEdgePassage:
                     return gpm.ExecuteRespondEdgePassageAuthoritative(p.playerId, p.strArg, p.intArg1 == 1, out _);
+
+                case NetActionType.OpenNegotiation:
+                    return gpm.ExecuteOpenNegotiationAuthoritative(p.playerId, p.intArg1, out _);
+
+                case NetActionType.UpdateNegotiation:
+                    {
+                        LiveTreatySession s = JsonUtility.FromJson<LiveTreatySession>(p.strArg);
+                        return gpm.ExecuteUpdateNegotiationAuthoritative(p.playerId, s, out _);
+                    }
+
+                case NetActionType.CloseNegotiation:
+                    return gpm.ExecuteCloseNegotiationAuthoritative(p.playerId);
+
+                case NetActionType.ConfirmNegotiation:
+                    return gpm.ExecuteConfirmNegotiationAuthoritative(p.playerId, out _);
 
                 default:
                     return false;

@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -46,7 +46,12 @@ namespace ConquerorOfDimension.UI
 
         private enum SocialSubTab
         {
-            Population,
+            Population
+        }
+
+        private enum PoliticalSubTab
+        {
+            Governance,
             Exchange
         }
 
@@ -57,21 +62,6 @@ namespace ConquerorOfDimension.UI
             Navy,
             Defense,
             March
-        }
-
-        private enum DiplomacySubTab
-        {
-            Treaties,
-            Trade
-        }
-
-        private enum TreatyComposerKind
-        {
-            None,
-            Ceasefire,
-            Alliance,
-            MilitaryAccess,
-            Trade
         }
 
         private Canvas overlayCanvas;
@@ -114,23 +104,28 @@ namespace ConquerorOfDimension.UI
         private MainHubCategory activeCategory = MainHubCategory.None;
         private EconomySubTab activeEconomySub = EconomySubTab.Wood;
         private SocialSubTab activeSocialSub = SocialSubTab.Population;
+        private PoliticalSubTab activePoliticalSub = PoliticalSubTab.Governance;
         private MilitarySubTab activeMilitarySub = MilitarySubTab.Units;
-        private DiplomacySubTab activeDiplomacySub = DiplomacySubTab.Treaties;
+        private UnitClass activeTrainUnitClass = UnitClass.Infantry;
+
+        public SettlementInstance SelectedSettlement => selectedSettlement;
+        public string ActiveCategoryId => activeCategory.ToString();
+        public string ActiveArmySubId => activeArmySub.ToString();
+        public string ActiveMilitarySubId => activeMilitarySub.ToString();
+        public RectTransform LeftSidebarRect => leftSidebar;
+        public RectTransform LeftPlacementRowRect => leftPlacementRow;
+        public RectTransform RightSidebarRect => rightSidebar;
+        public RectTransform GetMainCategoryButtonRect(int idx)
+        {
+            if (mainCategoryButtons != null && idx >= 0 && idx < mainCategoryButtons.Length && mainCategoryButtons[idx] != null)
+                return mainCategoryButtons[idx].GetComponent<RectTransform>();
+            return null;
+        }
+        public bool HasPendingPlacement => pendingPlacementType.HasValue;
         private ArmySubTab activeArmySub = ArmySubTab.Armies;
         private string selectedAttackArmyId;
         private string selectedAttackFleetId;
-        private TreatyComposerKind composerKind = TreatyComposerKind.None;
-        private bool compIncCeasefire = true;
-        private bool compIncAlliance = false;
-        private bool compIncAccess = false;
-        private bool compIncTrade = false;
         private float selectedMarchRatio = 1.0f;
-
-        private int diplomacyTargetPlayerId = -1;
-        private bool tributeOfferIPay = true;
-        private ResourceType tributeOfferResource = ResourceType.Wood;
-        private int tributeOfferDailyAmount = 0;
-        private int tributeOfferDays = 15;
 
         private SettlementInstance lastClickedSettlement;
         private float lastSettlementClickTime = -10f;
@@ -1156,9 +1151,21 @@ namespace ConquerorOfDimension.UI
             bool isPlanning = gpm.CurrentPhase == GamePhase.Planning;
             bool ownsSelected = selectedSettlement != null && local != null && selectedSettlement.ownerPlayerId == local.playerId;
 
-            string settlementTag = selectedSettlement != null
-                ? $" — {L.Name(selectedSettlement.definition.settlementType.ToString(), selectedSettlement.definition.displayName)} ({selectedSettlement.UsedBuildingSlots}/{selectedSettlement.MaxBuildingSlots})"
-                : "";
+            string settlementTag = "";
+            if (selectedSettlement != null)
+            {
+                string sLabel = L.Name(selectedSettlement.definition.settlementType.ToString(), selectedSettlement.definition.displayName);
+                if (ownsSelected)
+                {
+                    int idle = selectedSettlement.GetAvailableLocalWorkers();
+                    int pop = selectedSettlement.GetLocalPopulation();
+                    settlementTag = $" — {sLabel} ({selectedSettlement.UsedBuildingSlots}/{selectedSettlement.MaxBuildingSlots} {L.T("Slots", "Slot")} | {L.T("Idle", "Boş İşçi")}: {idle}/{pop})";
+                }
+                else
+                {
+                    settlementTag = $" — {sLabel}";
+                }
+            }
 
             switch (activeCategory)
             {
@@ -1167,11 +1174,11 @@ namespace ConquerorOfDimension.UI
                     PopulateEconomyHub(gpm, local, isPlanning && ownsSelected);
                     break;
                 case MainHubCategory.Social:
-                    hubTitleText.text = L.T("SOCIAL & EXCHANGE", "SOSYAL & DÖNÜŞÜM") + settlementTag;
+                    hubTitleText.text = L.T("SOCIAL & POPULATION", "SOSYAL & NÜFUS") + settlementTag;
                     PopulateSocialHub(gpm, local, isPlanning && ownsSelected);
                     break;
                 case MainHubCategory.Political:
-                    hubTitleText.text = L.T("POLITICAL & GOVERNANCE", "SİYASİ & YÖNETİM") + settlementTag;
+                    hubTitleText.text = L.T("POLITICAL & TRADE", "SİYASİ & TİCARET") + settlementTag;
                     PopulatePoliticalHub(gpm, local, isPlanning, isPlanning && ownsSelected);
                     break;
                 case MainHubCategory.Military:
@@ -1179,7 +1186,7 @@ namespace ConquerorOfDimension.UI
                     PopulateMilitaryHub(gpm, local, isPlanning, isPlanning && ownsSelected);
                     break;
                 case MainHubCategory.Diplomacy:
-                    hubTitleText.text = L.T("DIPLOMACY & TRADE", "DİPLOMASİ & TİCARET");
+                    hubTitleText.text = L.T("DIPLOMACY", "DİPLOMASİ");
                     PopulateDiplomacyHub(gpm, local, isPlanning);
                     break;
                 case MainHubCategory.Army:
@@ -1225,20 +1232,7 @@ namespace ConquerorOfDimension.UI
 
         private void PopulateSocialHub(GamePhaseManager gpm, PlayerState local, bool canBuild)
         {
-            AddSubTabButton(L.T("Housing & Population", "Konut & Nüfus"), activeSocialSub == SocialSubTab.Population, () => { activeSocialSub = SocialSubTab.Population; RefreshCenterHub(); });
-            AddSubTabButton(L.T("Resource Guilds", "Kaynak Dönüşüm Locaları"), activeSocialSub == SocialSubTab.Exchange, () => { activeSocialSub = SocialSubTab.Exchange; RefreshCenterHub(); });
-
-            if (selectedSettlement != null)
-            {
-                AddHubInfoBox(
-                    $"{L.T("Selected Settlement Pop", "Seçili Yerleşke Nüfusu")}: {selectedSettlement.GetLocalPopulation()}  |  " +
-                    $"{L.T("Working", "Çalışan")}: {selectedSettlement.GetTotalRequiredWorkers()}  |  " +
-                    $"{L.T("Idle", "Boş")}: {selectedSettlement.GetAvailableLocalWorkers()}");
-            }
-            if (local != null)
-            {
-                AddHubInfoBox($"{L.T("Empire Total", "Ülke Toplamı")}: {local.GetTotalPopulation()}  |  {L.T("Employed", "Çalışan")}: {local.GetUsedWorkers()}  |  {L.T("Idle", "Boş")}: {local.GetAvailableWorkers()}");
-            }
+            NotebookUITheme.CreateText("SocSubHdr", hubSubTabBar, L.T("Housing & Population", "Konut ve Nüfus"), 15f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
 
             if (selectedSettlement == null)
             {
@@ -1246,49 +1240,50 @@ namespace ConquerorOfDimension.UI
                 return;
             }
 
-            if (activeSocialSub == SocialSubTab.Population)
+            if (local != null)
             {
-                for (int i = 0; i < gpm.catalog.buildings.Count; i++)
-                {
-                    BuildingDefinitionSO b = gpm.catalog.buildings[i];
-                    if (b != null && b.category == BuildingCategory.Social)
-                        AddBuildingHubCard(gpm, b, canBuild);
-                }
+                AddHubInfoBox($"{L.T("Empire Total Pop", "Ülke Toplam Nüfus")}: {local.GetTotalPopulation()}  |  {L.T("Employed", "Çalışan")}: {local.GetUsedWorkers()}  |  {L.T("Idle", "Boş")}: {local.GetAvailableWorkers()}");
             }
-            else
+
+            for (int i = 0; i < gpm.catalog.buildings.Count; i++)
             {
-                if (local != null && gpm.CurrentPhase == GamePhase.Planning)
-                {
-                    int infPct = local.GetInflationPercent();
-                    AddHubInfoBox(L.T(
-                        $"Domestic Trade Inflation: +{infPct}% (reduces by 20% each day)",
-                        $"İç Ticaret Enflasyonu: +%{infPct} (her gün %20 azalır)"));
-
-                    AddConversionShortcutIfOwned(gpm, local, "wood_guild", ResourceType.Wood, ResourceType.Gold, 10, 2);
-                    AddConversionShortcutIfOwned(gpm, local, "stone_guild", ResourceType.Stone, ResourceType.Gold, 10, 2);
-                    AddConversionShortcutIfOwned(gpm, local, "food_guild", ResourceType.Food, ResourceType.Gold, 10, 2);
-                    AddConversionShortcutIfOwned(gpm, local, "iron_guild", ResourceType.Iron, ResourceType.Gold, 5, 3);
-                    if (local.HasBuildingAnywhere("gold_guild"))
-                    {
-                        AddConversionShortcutIfOwned(gpm, local, "gold_guild", ResourceType.Gold, ResourceType.Wood, 10, 25);
-                        AddConversionShortcutIfOwned(gpm, local, "gold_guild", ResourceType.Gold, ResourceType.Food, 10, 25);
-                        AddConversionShortcutIfOwned(gpm, local, "gold_guild", ResourceType.Gold, ResourceType.Stone, 10, 20);
-                        AddConversionShortcutIfOwned(gpm, local, "gold_guild", ResourceType.Gold, ResourceType.Iron, 10, 12);
-                    }
-                }
-
-                for (int i = 0; i < gpm.catalog.buildings.Count; i++)
-                {
-                    BuildingDefinitionSO b = gpm.catalog.buildings[i];
-                    if (b != null && b.category == BuildingCategory.ResourceConversion)
-                        AddBuildingHubCard(gpm, b, canBuild);
-                }
+                BuildingDefinitionSO b = gpm.catalog.buildings[i];
+                if (b != null && b.category == BuildingCategory.Social)
+                    AddBuildingHubCard(gpm, b, canBuild);
             }
         }
 
         private void PopulatePoliticalHub(GamePhaseManager gpm, PlayerState local, bool isPlanning, bool canBuildInSettlement)
         {
-            NotebookUITheme.CreateText("PolSubHdr", hubSubTabBar, L.T("Guilds, Diplomacy Halls & Commanders", "Localar, Meclis ve Komutan Yönetimi"), 15f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            AddSubTabButton(L.T("Governance", "Yönetim & Localar"), activePoliticalSub == PoliticalSubTab.Governance, () => { activePoliticalSub = PoliticalSubTab.Governance; RefreshCenterHub(); });
+            AddSubTabButton(L.T("Resource Exchange", "Kaynak Dönüşümü"), activePoliticalSub == PoliticalSubTab.Exchange, () => { activePoliticalSub = PoliticalSubTab.Exchange; RefreshCenterHub(); });
+
+            if (activePoliticalSub == PoliticalSubTab.Exchange)
+            {
+                if (local == null) return;
+                if (!local.HasBuildingAnywhere("trade_guild"))
+                {
+                    AddHubInfoBox(L.T("Build a Trade Guild (in Governance tab) to unlock all resource conversions!",
+                        "Tüm kaynak dönüşümlerini açmak için önce Yönetim & Localar sekmesinden Ticaret Locası inşa edin!"));
+                    return;
+                }
+
+                AddHubInfoBox(L.T(
+                    "Trade Guild Exchange — Every 3 uses of a conversion applies 10% inflation (reduces output).",
+                    "Ticaret Locası Dönüşümleri — Her dönüşümden 3 kere yapılınca %10 enflasyon uygulanır (getiri düşer)."));
+
+                AddTradeGuildConversionRow(gpm, local, ResourceType.Wood, ResourceType.Gold, 100, 50, isPlanning);
+                AddTradeGuildConversionRow(gpm, local, ResourceType.Stone, ResourceType.Gold, 100, 60, isPlanning);
+                AddTradeGuildConversionRow(gpm, local, ResourceType.Food, ResourceType.Gold, 100, 50, isPlanning);
+                AddTradeGuildConversionRow(gpm, local, ResourceType.Iron, ResourceType.Gold, 100, 100, isPlanning);
+
+                AddHubInfoBox(L.T("Convert Gold to Resources:", "Altını Diğer Kaynaklara Çevir:"));
+                AddTradeGuildConversionRow(gpm, local, ResourceType.Gold, ResourceType.Wood, 100, 120, isPlanning);
+                AddTradeGuildConversionRow(gpm, local, ResourceType.Gold, ResourceType.Stone, 100, 100, isPlanning);
+                AddTradeGuildConversionRow(gpm, local, ResourceType.Gold, ResourceType.Food, 100, 120, isPlanning);
+                AddTradeGuildConversionRow(gpm, local, ResourceType.Gold, ResourceType.Iron, 100, 60, isPlanning);
+                return;
+            }
 
             if (local != null)
             {
@@ -1335,9 +1330,33 @@ namespace ConquerorOfDimension.UI
             }
         }
 
+        private void AddTradeGuildConversionRow(GamePhaseManager gpm, PlayerState local, ResourceType src, ResourceType dst, int srcAmt, int baseDstAmt, bool isPlanning)
+        {
+            int count = local.GetConversionCount(src, dst);
+            int infPct = local.GetConversionInflationPercent(src, dst);
+            int actualOut = local.GetInflatedOutputAmount(src, dst, baseDstAmt);
+            int remToNext = 3 - (count % 3);
+
+            string infTag = infPct > 0 ? $"  |  <color=#A83222>-{infPct}%</color>" : "";
+            string label =
+                $"<b>{srcAmt} {GetResourceDisplayName(src)}  ->  {actualOut} {GetResourceDisplayName(dst)}</b>{infTag}\n" +
+                $"{L.T($"Uses: {count} ({remToNext} left before next -10%)", $"Kullanım: {count} (sonraki %10 düşüşe {remToNext} kaldı)")}";
+
+            AddHubActionRow(label, L.T("Convert", "Çevir"), isPlanning, () =>
+            {
+                if (gpm.TryConvertResource(src, dst, srcAmt, baseDstAmt, out string r))
+                {
+                    SetFeedback(L.T($"Converted {srcAmt} {GetResourceDisplayName(src)} -> {actualOut} {GetResourceDisplayName(dst)}.",
+                        $"{srcAmt} {GetResourceDisplayName(src)} -> {actualOut} {GetResourceDisplayName(dst)} çevrildi."));
+                    RefreshAllUI();
+                }
+                else SetFeedback(r);
+            }, dst);
+        }
+
         private void PopulateMilitaryHub(GamePhaseManager gpm, PlayerState local, bool isPlanning, bool canBuildInSettlement)
         {
-            AddSubTabButton(L.T("Units", "Birlikler"), activeMilitarySub == MilitarySubTab.Units, () => { activeMilitarySub = MilitarySubTab.Units; RefreshCenterHub(); });
+            AddSubTabButton(L.T("Train Units", "Birlik Üret"), activeMilitarySub == MilitarySubTab.Units, () => { activeMilitarySub = MilitarySubTab.Units; RefreshCenterHub(); });
             AddSubTabButton(L.T("Barracks", "Kışlalar"), activeMilitarySub == MilitarySubTab.Barracks, () => { activeMilitarySub = MilitarySubTab.Barracks; RefreshCenterHub(); });
             AddSubTabButton(L.T("Navy", "Filo"), activeMilitarySub == MilitarySubTab.Navy, () => { activeMilitarySub = MilitarySubTab.Navy; RefreshCenterHub(); });
             AddSubTabButton(L.T("Defense", "Savunma"), activeMilitarySub == MilitarySubTab.Defense, () => { activeMilitarySub = MilitarySubTab.Defense; RefreshCenterHub(); });
@@ -1367,36 +1386,67 @@ namespace ConquerorOfDimension.UI
                     return;
                 }
 
-                AddHubInfoBox(L.T("Recruited units join your Region Army (view & manage in the Army tab on the right).",
-                    "Üretilen birlikler Bölge Ordunuza katılır (sağdaki Ordu sekmesinden yönetebilirsiniz)."));
+                // 4 birlik sınıfı sekmesi (Yaya Asker, Menzilli Asker, Süvari Birliği, Kuşatma Makinesi)
+                RectTransform clsRow = NotebookUITheme.CreatePanel("UnitClassRow", hubContent, new Color(0f, 0f, 0f, 0f), false);
+                clsRow.gameObject.AddComponent<LayoutElement>().preferredHeight = 46f;
+                HorizontalLayoutGroup chlg = clsRow.gameObject.AddComponent<HorizontalLayoutGroup>();
+                chlg.spacing = 6f;
+                chlg.childControlWidth = true;
+                chlg.childControlHeight = true;
+                chlg.childForceExpandWidth = true;
+                chlg.childForceExpandHeight = true;
 
-                Army regArmy = local != null ? local.GetStationedArmyInRegion(selectedSettlement.regionId) : null;
-                if (regArmy != null && regArmy.formation.Count > 0)
+                UnitClass[] classes = { UnitClass.Infantry, UnitClass.Ranged, UnitClass.Cavalry, UnitClass.Machine };
+                string[] classLabels =
                 {
-                    AddHubInfoBox(L.T($"Region Army in {selectedSettlement.regionId} ({regArmy.GetTotalSoldierCount()} Troops):",
-                        $"{selectedSettlement.regionId} Bölge Ordusu ({regArmy.GetTotalSoldierCount()} Asker):"));
-                    for (int i = 0; i < regArmy.formation.Count; i++)
+                    L.T("Infantry", "Yaya Asker"),
+                    L.T("Ranged", "Menzilli Asker"),
+                    L.T("Cavalry", "Süvari Birliği"),
+                    L.T("Siege Machine", "Kuşatma Makinesi")
+                };
+                for (int c = 0; c < classes.Length; c++)
+                {
+                    UnitClass cls = classes[c];
+                    bool sel = activeTrainUnitClass == cls;
+                    NotebookUITheme.CreateButton($"UCls_{cls}", clsRow, classLabels[c], () =>
                     {
-                        UnitStack st = regArmy.formation[i];
-                        if (!st.IsAlive) continue;
-                        int idx = i;
-                        string uName = L.Name(st.definition.unitId, st.definition.displayName);
-                        AddHubDoubleActionRow($"{i + 1}. <b>{uName}</b> x{st.count}  ({L.T("HP", "Can")}: {st.frontUnitRemainingHp})",
-                            "▲", "▼", canBuildInSettlement,
-                            () => MoveArmyStack(regArmy, idx, -1),
-                            () => MoveArmyStack(regArmy, idx, +1));
-                    }
+                        activeTrainUnitClass = cls;
+                        RefreshCenterHub();
+                    }, 13f, sel ? NotebookUITheme.ButtonSelected : NotebookUITheme.ButtonNormal, sel ? Color.white : NotebookUITheme.InkBlack);
                 }
 
-                AddHubInfoBox(L.T("Recruit Land & Siege Units (Build Barracks in Barracks tab):", "Kara ve Kuşatma Birlikleri Üret (Kışlalar sekmesinden kışla kurun):"));
+                // Bu birlik sınıfı için gerekli kışla/bina bilgisi
+                string[] reqIds = GetRequiredBarracksForClass(activeTrainUnitClass);
+                StringBuilder reqSb = new StringBuilder();
+                reqSb.Append(L.T("Required Barracks: ", "Gerekli Kışla: "));
+                for (int r = 0; r < reqIds.Length; r++)
+                {
+                    BuildingDefinitionSO bDef = gpm.catalog.GetBuilding(reqIds[r]);
+                    string bName = bDef != null ? L.Name(bDef.buildingId, bDef.displayName) : reqIds[r];
+                    bool owned = local != null && local.HasBuildingAnywhere(reqIds[r]);
+                    string status = owned
+                        ? $"<color=#1E7A38>{L.T("Owned", "Mevcut")}</color>"
+                        : $"<color=#A82222>{L.T("Missing - Build in Barracks Tab", "Eksik - Kışlalar Sekmesinden İnşa Et")}</color>";
+                    if (r > 0) reqSb.Append("  +  ");
+                    reqSb.Append($"<b>{bName}</b> ({status})");
+                }
+                AddHubInfoBox(reqSb.ToString());
+
+                // Üretilen askerler burada gösterilmez; yalnızca Ordu sekmesinde görünür
+                bool allReqOwned = true;
+                for (int r = 0; r < reqIds.Length; r++)
+                {
+                    if (local == null || !local.HasBuildingAnywhere(reqIds[r])) { allReqOwned = false; break; }
+                }
+
                 for (int i = 0; i < gpm.catalog.units.Count; i++)
                 {
                     UnitDefinitionSO u = gpm.catalog.units[i];
-                    if (u == null) continue;
+                    if (u == null || u.unitClass != activeTrainUnitClass) continue;
 
                     string uName = L.Name(u.unitId, u.displayName);
-                    string info = $"<b>{uName}</b> ({TranslateUnitClass(u.unitClass)})  |  {L.T("HP", "Can")}:{u.maxHealth}  {L.T("DMG", "Hasar")}:{u.baseDamage}  {L.T("RNG", "Mnz")}:{u.range}\n{L.T("Cost", "Maliyet")}: {FormatCost(u.buildCost)}";
-                    AddHubDoubleActionRow(info, "+1", "+5", canBuildInSettlement,
+                    string info = $"<b>{uName}</b>  |  {L.T("HP", "Can")}:{u.maxHealth}  {L.T("DMG", "Hasar")}:{u.baseDamage}  {L.T("RNG", "Mnz")}:{u.range}\n{L.T("Cost", "Maliyet")}: {FormatCost(u.buildCost)}";
+                    AddHubDoubleActionRow(info, "+1", "+5", canBuildInSettlement && allReqOwned,
                         () => RecruitUnit(gpm, u, 1),
                         () => RecruitUnit(gpm, u, 5));
                 }
@@ -1848,323 +1898,86 @@ namespace ConquerorOfDimension.UI
 
         private void PopulateDiplomacyHub(GamePhaseManager gpm, PlayerState local, bool isPlanning)
         {
-            AddSubTabButton(L.T("Treaties", "Antlaşmalar"), activeDiplomacySub == DiplomacySubTab.Treaties, () =>
-            {
-                activeDiplomacySub = DiplomacySubTab.Treaties;
-                RefreshCenterHub();
-            });
-            AddSubTabButton(L.T("Trade", "Ticaret"), activeDiplomacySub == DiplomacySubTab.Trade, () =>
-            {
-                activeDiplomacySub = DiplomacySubTab.Trade;
-                RefreshCenterHub();
-            });
+            NotebookUITheme.CreateText("DipSubHdr", hubSubTabBar,
+                L.T("Live Simultaneous Diplomacy & Treaties", "Eş Zamanlı Diplomasi ve Anlaşma Masası"),
+                15f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
 
             if (local == null) return;
 
             bool betrayal = RoomSettings.Instance != null && RoomSettings.Instance.allowBetrayal;
-            string councilStr = local.HasBuildingAnywhere("council_hall") ? L.T("Yes", "Var") : L.T("No", "Yok");
-            string tradeStr = local.HasBuildingAnywhere("trade_guild") ? L.T("Yes", "Var") : L.T("No", "Yok");
             string betrayalStr = betrayal ? L.T("ON", "Açık") : L.T("OFF", "Kapalı");
-            AddHubInfoBox($"{L.T("Council Hall", "Meclis Binası")}: {councilStr}  |  {L.T("Trade Guild", "Ticaret Locası")}: {tradeStr}  |  {L.T("Betrayal", "İhanet")}: {betrayalStr}");
+            AddHubInfoBox(L.T(
+                $"Click 'Negotiate' to open the live Treaty Table on both players' screens.  |  Betrayal: {betrayalStr}",
+                $"İki oyuncunun ekranında aynı anda canlı Anlaşma Masasını açmak için 'Anlaş' butonuna basın.  |  İhanet: {betrayalStr}"));
 
-            string pPrefix = L.T("Player", "Oyuncu");
-            string pShort = L.T("P", "O");
-
-            List<PlayerState> others = new List<PlayerState>();
-            for (int i = 0; i < gpm.Players.Count; i++)
+            // Aktif süreli ateşkesler
+            for (int i = 0; i < gpm.ActiveCeasefires.Count; i++)
             {
-                if (gpm.Players[i] != local) others.Add(gpm.Players[i]);
-            }
-            if (others.Count > 0)
-            {
-                bool found = false;
-                for (int i = 0; i < others.Count; i++)
-                {
-                    if (others[i].playerId == diplomacyTargetPlayerId) { found = true; break; }
-                }
-                if (!found) diplomacyTargetPlayerId = others[0].playerId;
+                ActiveCeasefireEntry cf = gpm.ActiveCeasefires[i];
+                if (cf.playerAId != local.playerId && cf.playerBId != local.playerId) continue;
+                int otherId = cf.playerAId == local.playerId ? cf.playerBId : cf.playerAId;
+                AddHubInfoBox($"<b>{L.T("Ceasefire", "Ateşkes")}:</b> {gpm.GetColoredPlayerName(otherId)} — {cf.remainingDays} {L.T("days left", "gün kaldı")}");
             }
 
-            if (activeDiplomacySub == DiplomacySubTab.Trade)
-            {
-                AddHubInfoBox(L.T("Trade requires a Trade Guild & active Trade Agreement. (10% Transfer Fee)",
-                    "Kaynak göndermek için Ticaret Locası ve aktif Ticaret Antlaşması gerekir. (%10 Transfer Kesintisi)"));
-
-                for (int i = 0; i < others.Count; i++)
-                {
-                    PlayerState other = others[i];
-                    string otherName = $"{pPrefix} {other.playerId + 1}";
-                    bool hasTrade = local.HasTradeAgreementWith(other);
-                    bool canSend = isPlanning && hasTrade && local.HasBuildingAnywhere("trade_guild");
-
-                    if (!hasTrade)
-                    {
-                        AddHubActionRow($"<b>{otherName}</b> — {L.T("No Trade Agreement", "Ticaret Antlaşması Yok")}",
-                            L.T("Propose Trade", "Teklif Et"), isPlanning, () =>
-                            {
-                                activeDiplomacySub = DiplomacySubTab.Treaties;
-                                diplomacyTargetPlayerId = other.playerId;
-                                OpenTreatyComposer(TreatyComposerKind.Trade);
-                            });
-                        continue;
-                    }
-
-                    AddHubInfoBox($"<b>{otherName}</b> ({L.T("Trade Active — 100 sent = 90 received", "Ticaret Açık — 100 gönder = 90 ulaşır")})");
-                    AddHubDoubleActionRow($"{L.T("Send Wood / Food to", "Odun / Yemek Gönder:")} {otherName}",
-                        L.T("+100 Wood", "+100 Odun"), L.T("+100 Food", "+100 Yemek"), canSend,
-                        () => { if (gpm.TrySendTradeGift(other.playerId, ResourceType.Wood, 100, out string r)) SetFeedback(L.T("Sent 100 Wood (90 delivered).", "100 Odun gönderildi (90 ulaştı).")); else SetFeedback(r); },
-                        () => { if (gpm.TrySendTradeGift(other.playerId, ResourceType.Food, 100, out string r)) SetFeedback(L.T("Sent 100 Food (90 delivered).", "100 Yemek gönderildi (90 ulaştı).")); else SetFeedback(r); });
-
-                    AddHubDoubleActionRow($"{L.T("Send Stone / Iron to", "Taş / Demir Gönder:")} {otherName}",
-                        L.T("+100 Stone", "+100 Taş"), L.T("+50 Iron", "+50 Demir"), canSend,
-                        () => { if (gpm.TrySendTradeGift(other.playerId, ResourceType.Stone, 100, out string r)) SetFeedback(L.T("Sent 100 Stone (90 delivered).", "100 Taş gönderildi (90 ulaştı).")); else SetFeedback(r); },
-                        () => { if (gpm.TrySendTradeGift(other.playerId, ResourceType.Iron, 50, out string r)) SetFeedback(L.T("Sent 50 Iron (45 delivered).", "50 Demir gönderildi (45 ulaştı).")); else SetFeedback(r); });
-
-                    AddHubActionRow($"{L.T("Send Gold to", "Altın Gönder:")} {otherName}",
-                        L.T("+50 Gold", "+50 Altın"), canSend,
-                        () => { if (gpm.TrySendTradeGift(other.playerId, ResourceType.Gold, 50, out string r)) SetFeedback(L.T("Sent 50 Gold (45 delivered).", "50 Altın gönderildi (45 ulaştı).")); else SetFeedback(r); });
-                }
-                return;
-            }
-
-            // === ANTLAŞMALAR SEKMESİ ===
-            // 1) Aktif Haraç ve Ateşkes Antlaşmaları
+            // Aktif haraç antlaşmaları
             for (int i = 0; i < gpm.ActiveTributeTreaties.Count; i++)
             {
                 ActiveTributeTreaty tr = gpm.ActiveTributeTreaties[i];
                 if (tr.payerPlayerId != local.playerId && tr.receiverPlayerId != local.playerId) continue;
-                string resName = GetResourceDisplayName(tr.resourceType);
                 AddHubInfoBox(
-                    $"<b>{L.T("Tribute Payer", "Haraç Veren")}: {pShort}{tr.payerPlayerId + 1}</b>  ->  " +
-                    $"<b>{L.T("Tribute Receiver", "Haraç Alan")}: {pShort}{tr.receiverPlayerId + 1}</b>  |  " +
-                    $"{tr.dailyAmount} {resName}/{L.T("day", "gün")}  |  {tr.remainingDays} {L.T("days left", "gün kaldı")}");
+                    $"<b>{L.T("Tribute", "Haraç")}:</b> {gpm.GetColoredPlayerName(tr.payerPlayerId)} -> {gpm.GetColoredPlayerName(tr.receiverPlayerId)}  |  " +
+                    $"{tr.dailyAmount} {GetResourceDisplayName(tr.resourceType)}/{L.T("d", "g")} ({tr.remainingDays}{L.T("d", "g")})");
             }
 
-            // 2) Gelen Teklifler
-            for (int i = 0; i < gpm.PendingProposals.Count; i++)
+            for (int i = 0; i < gpm.Players.Count; i++)
             {
-                DiplomaticProposal prop = gpm.PendingProposals[i];
-                if (prop.toPlayerId != local.playerId) continue;
+                PlayerState other = gpm.Players[i];
+                if (other == null || other == local || !other.isAlive) continue;
 
-                string senderName = $"{pPrefix} {prop.fromPlayerId + 1}";
-                if (prop.kind == DiplomaticProposalKind.TributeCeasefire)
-                {
-                    List<string> cList = new List<string>();
-                    if (prop.includeCeasefire) cList.Add(L.T("Ceasefire", "Ateşkes"));
-                    if (prop.includeAlliance) cList.Add(L.T("Alliance", "İttifak"));
-                    if (prop.includeMilitaryAccess) cList.Add(L.T("Access", "Geçiş"));
-                    if (prop.includeTrade) cList.Add(L.T("Trade", "Ticaret"));
-
-                    string resName = GetResourceDisplayName(prop.resourceType);
-                    string payerTag = $"{pShort}{prop.tributePayerId + 1}";
-                    string recvTag = $"{pShort}{prop.tributeReceiverId + 1}";
-                    string tribTxt = prop.dailyAmount > 0
-                        ? $" | {payerTag}->{recvTag} {prop.dailyAmount} {resName}/{L.T("d", "g")} ({prop.durationDays}{L.T("d", "g")})"
-                        : "";
-                    string offerSummary =
-                        $"<b>{L.T("Treaty Offer from", "Antlaşma Teklifi")}: {senderName}</b>\n" +
-                        $"{string.Join(" + ", cList)}{tribTxt}";
-
-                    string propId = prop.proposalId;
-                    AddHubDoubleActionRow(offerSummary, L.T("Accept", "Kabul Et"), L.T("Reject", "Reddet"), isPlanning,
-                        () =>
-                        {
-                            if (gpm.TryRespondTributeProposal(propId, true, out string r))
-                            {
-                                SetFeedback(L.T("Treaty accepted.", "Antlaşma kabul edildi."));
-                                RefreshAllUI();
-                            }
-                            else SetFeedback(r);
-                        },
-                        () =>
-                        {
-                            if (gpm.TryRespondTributeProposal(propId, false, out string r))
-                            {
-                                SetFeedback(L.T("Treaty rejected.", "Antlaşma reddedildi."));
-                                RefreshAllUI();
-                            }
-                            else SetFeedback(r);
-                        });
-
-                    AddHubActionRow(
-                        L.T("Adjust terms and send a Counter-Offer.", "Şartları düzenleyip Karşı Teklif gönderin."),
-                        L.T("Counter-Offer", "Karşı Teklif"), isPlanning,
-                        () =>
-                        {
-                            diplomacyTargetPlayerId = prop.fromPlayerId;
-                            tributeOfferIPay = (prop.tributePayerId == local.playerId);
-                            tributeOfferResource = prop.resourceType;
-                            tributeOfferDailyAmount = Mathf.Max(0, prop.dailyAmount - 20);
-                            tributeOfferDays = Mathf.Max(1, prop.durationDays);
-                            compIncCeasefire = prop.includeCeasefire;
-                            compIncAlliance = prop.includeAlliance;
-                            compIncAccess = prop.includeMilitaryAccess;
-                            compIncTrade = prop.includeTrade;
-                            composerKind = TreatyComposerKind.Ceasefire;
-                            RefreshCenterHub();
-                        });
-                }
-                else if (prop.kind == DiplomaticProposalKind.MilitaryAccess)
-                {
-                    string propId = prop.proposalId;
-                    AddHubDoubleActionRow(
-                        $"<b>{senderName}</b> {L.T("requests Military Access through your lands.", "topraklarınızdan Ordu Geçiş İzni istiyor.")}",
-                        L.T("Allow", "İzin Ver"), L.T("Deny", "Reddet"), isPlanning,
-                        () => { if (gpm.TryRespondMilitaryAccess(propId, true, out string r)) { SetFeedback(L.T("Military access granted.", "Geçiş izni verildi.")); RefreshAllUI(); } else SetFeedback(r); },
-                        () => { if (gpm.TryRespondMilitaryAccess(propId, false, out string r)) { SetFeedback(L.T("Military access denied.", "Geçiş izni reddedildi.")); RefreshAllUI(); } else SetFeedback(r); });
-                }
-                else if (prop.kind == DiplomaticProposalKind.BridgePassage || prop.kind == DiplomaticProposalKind.GatePassage)
-                {
-                    string propId = prop.proposalId;
-                    string kindTxt = prop.kind == DiplomaticProposalKind.BridgePassage
-                        ? L.T("requests passage across your Bridge.", "köprünüzden ordu geçiş izni istiyor.")
-                        : L.T("requests passage through your Gate.", "kapınızdan ordu geçiş izni istiyor.");
-                    AddHubDoubleActionRow(
-                        $"<b>{senderName}</b> {kindTxt}",
-                        L.T("Allow", "İzin Ver"), L.T("Deny", "Reddet"), isPlanning,
-                        () => { if (gpm.TryRespondEdgePassage(propId, true, out string r)) { SetFeedback(L.T("Passage approved.", "Geçiş izni onaylandı.")); RefreshAllUI(); } else SetFeedback(r); },
-                        () => { if (gpm.TryRespondEdgePassage(propId, false, out string r)) { SetFeedback(L.T("Passage denied.", "Geçiş izni reddedildi.")); RefreshAllUI(); } else SetFeedback(r); });
-                }
-            }
-
-            // 3) 4 Antlaşma Butonu + Açılan Antlaşma Hazırlayıcı
-            AddHubInfoBox($"<b>{L.T("CREATE TREATY PROPOSAL", "ANTLAŞMA TEKLİFİ OLUŞTUR")}</b>");
-            AddHubDoubleActionRow(
-                L.T("Select a treaty type to open the Treaty Composer:", "Düzenlemek istediğiniz antlaşma türünü seçin:"),
-                L.T("Ceasefire", "Ateşkes"), L.T("Alliance", "İttifak"), isPlanning,
-                () => OpenTreatyComposer(TreatyComposerKind.Ceasefire),
-                () => OpenTreatyComposer(TreatyComposerKind.Alliance));
-            AddHubDoubleActionRow(
-                L.T("Passage & Trade Treaties:", "Geçiş & Ticaret Antlaşmaları:"),
-                L.T("Access", "Geçiş"), L.T("Trade", "Ticaret"), isPlanning,
-                () => OpenTreatyComposer(TreatyComposerKind.MilitaryAccess),
-                () => OpenTreatyComposer(TreatyComposerKind.Trade));
-
-            if (composerKind != TreatyComposerKind.None && others.Count > 0)
-            {
-                string payerStr = tributeOfferIPay ? $"{pShort}{local.playerId + 1} ({L.T("You", "Sen")})" : $"{pShort}{diplomacyTargetPlayerId + 1}";
-                string recvStr = tributeOfferIPay ? $"{pShort}{diplomacyTargetPlayerId + 1}" : $"{pShort}{local.playerId + 1} ({L.T("You", "Sen")})";
-                string resLabel = GetResourceDisplayName(tributeOfferResource);
-
-                AddHubDoubleActionRow(
-                    $"<b>{L.T("Target", "Hedef")}:</b> {pPrefix} {diplomacyTargetPlayerId + 1}\n" +
-                    $"<b>{L.T("Giver", "Veren Taraf")}:</b> {payerStr}  ->  <b>{L.T("Receiver", "Alan Taraf")}:</b> {recvStr}",
-                    L.T("Next Target", "Oyuncu Seç"), L.T("Swap Roles", "Veren/Alan"), isPlanning,
-                    () =>
-                    {
-                        int curIdx = 0;
-                        for (int k = 0; k < others.Count; k++)
-                        {
-                            if (others[k].playerId == diplomacyTargetPlayerId) { curIdx = k; break; }
-                        }
-                        diplomacyTargetPlayerId = others[(curIdx + 1) % others.Count].playerId;
-                        RefreshCenterHub();
-                    },
-                    () =>
-                    {
-                        tributeOfferIPay = !tributeOfferIPay;
-                        RefreshCenterHub();
-                    });
-
-                AddHubDoubleActionRow(
-                    $"<b>{L.T("Included Clauses", "Eklenen Maddeler")}:</b> {(compIncCeasefire ? "[X] " : "[ ] ")}{L.T("Ceasefire", "Ateşkes")}  |  {(compIncAlliance ? "[X] " : "[ ] ")}{L.T("Alliance", "İttifak")}",
-                    L.T("Toggle Truce", "Ateşkes +/-"), L.T("Toggle Ally", "İttifak +/-"), isPlanning,
-                    () => { compIncCeasefire = !compIncCeasefire; RefreshCenterHub(); },
-                    () => { compIncAlliance = !compIncAlliance; RefreshCenterHub(); });
-
-                AddHubDoubleActionRow(
-                    $"<b>{L.T("Extra Clauses", "Ek Maddeler")}:</b> {(compIncAccess ? "[X] " : "[ ] ")}{L.T("Access", "Geçiş")}  |  {(compIncTrade ? "[X] " : "[ ] ")}{L.T("Trade", "Ticaret")}",
-                    L.T("Toggle Access", "Geçiş +/-"), L.T("Toggle Trade", "Ticaret +/-"), isPlanning,
-                    () => { compIncAccess = !compIncAccess; RefreshCenterHub(); },
-                    () => { compIncTrade = !compIncTrade; RefreshCenterHub(); });
-
-                AddHubDoubleActionRow(
-                    $"<b>{L.T("Daily Tribute (Optional)", "Günlük Haraç (İsteğe Bağlı)")}:</b> {tributeOfferDailyAmount} {resLabel}/{L.T("day", "gün")} ({tributeOfferDays} {L.T("d", "g")})",
-                    "-25", "+25", isPlanning,
-                    () => { tributeOfferDailyAmount = Mathf.Max(0, tributeOfferDailyAmount - 25); RefreshCenterHub(); },
-                    () => { tributeOfferDailyAmount += 25; RefreshCenterHub(); });
-
-                AddHubDoubleActionRow(
-                    $"<b>{L.T("Duration & Resource", "Süre ve Kaynak")}:</b> {tributeOfferDays} {L.T("days", "gün")} | {resLabel}",
-                    L.T("+5 Days", "+5 Gün"), L.T("Resource", "Kaynak"), isPlanning,
-                    () => { tributeOfferDays = tributeOfferDays >= 30 ? 5 : tributeOfferDays + 5; RefreshCenterHub(); },
-                    () => { tributeOfferResource = (ResourceType)(((int)tributeOfferResource + 1) % 5); RefreshCenterHub(); });
-
-                AddHubDoubleActionRow(
-                    L.T("Send this treaty proposal to the selected player:", "Hazırlanan antlaşmayı seçili oyuncuya gönderin:"),
-                    L.T("Send Offer", "Teklif Gönder"), L.T("Close", "Kapat"), isPlanning,
-                    () =>
-                    {
-                        if (gpm.TrySendMultiTreatyProposal(
-                            diplomacyTargetPlayerId, tributeOfferIPay, tributeOfferResource,
-                            tributeOfferDailyAmount, tributeOfferDays,
-                            compIncCeasefire, compIncAlliance, compIncAccess, compIncTrade, out string r))
-                        {
-                            SetFeedback(L.T("Treaty proposal sent!", "Antlaşma teklifi gönderildi!"));
-                            composerKind = TreatyComposerKind.None;
-                            RefreshAllUI();
-                        }
-                        else SetFeedback(r);
-                    },
-                    () => { composerKind = TreatyComposerKind.None; RefreshCenterHub(); });
-            }
-
-            // 4) Mevcut İlişki Durumları & İttifak Bozma / Savaş Açma
-            AddHubInfoBox($"<b>{L.T("RELATIONS OVERVIEW", "İLİŞKİLER ÖZETİ")}</b>");
-            for (int i = 0; i < others.Count; i++)
-            {
-                PlayerState other = others[i];
+                string coloredName = gpm.GetColoredPlayerName(other.playerId);
+                int cfDays = gpm.GetCeasefireRemainingDays(local.playerId, other.playerId);
                 bool allied = local.IsAlliedWith(other);
                 bool atWar = local.IsAtWarWith(other);
-                bool ceasefire = local.HasCeasefireWith(other);
-                bool hasAccess = local.HasMilitaryAccessTo(other);
-                bool hasTrade = local.HasTradeAgreementWith(other);
 
-                string statusTxt = allied ? L.T("Allied", "Müttefik")
-                    : (atWar ? L.T("AT WAR", "SAVAŞTA")
-                    : (ceasefire ? L.T("Ceasefire", "Ateşkes") : L.T("Neutral", "Tarafsız")));
-                string extras = $"{(hasAccess ? L.T("Access", "Geçiş") : "-")} | {(hasTrade ? L.T("Trade", "Ticaret") : "-")}";
-                string otherName = $"{pPrefix} {other.playerId + 1}";
+                string statusStr;
+                if (allied) statusStr = L.T("Ally", "Müttefik");
+                else if (atWar) statusStr = $"<color=#A82222>{L.T("AT WAR", "SAVAŞTA")}</color>";
+                else if (cfDays > 0) statusStr = $"<color=#1E6EC8>{L.T($"Ceasefire ({cfDays}d)", $"Ateşkes ({cfDays}g)")}</color>";
+                else statusStr = L.T("Neutral", "Tarafsız");
 
-                if (allied && betrayal)
-                {
-                    AddHubActionRow($"<b>{otherName}</b> ({statusTxt} | {extras})", L.T("Break Alliance", "İttifakı Boz"), isPlanning, () =>
+                int targetPid = other.playerId;
+                bool canDeclareWar = isPlanning && !atWar && cfDays <= 0 && (!allied || betrayal);
+
+                AddHubDoubleActionRow(
+                    $"{coloredName}  —  {statusStr}",
+                    L.T("Negotiate", "Anlaş"),
+                    L.T("War", "Savaş Aç"),
+                    isPlanning,
+                    () =>
                     {
-                        if (gpm.TryToggleAllianceTreaty(other.playerId, out string r))
+                        if (gpm.TryOpenNegotiation(targetPid, out string err))
                         {
-                            SetFeedback(L.T($"Broke alliance with {otherName}.", $"{otherName} ile ittifak bozuldu."));
+                            CloseCenterHub();
+                        }
+                        else SetFeedback(err);
+                    },
+                    () =>
+                    {
+                        if (!canDeclareWar)
+                        {
+                            SetFeedback(cfDays > 0
+                                ? L.T($"Ceasefire active ({cfDays}d left).", $"Ateşkes aktif ({cfDays} gün kaldı).")
+                                : L.T("Cannot declare war right now.", "Şu anda savaş açılamaz."));
+                            return;
+                        }
+                        if (gpm.TryDeclareWar(targetPid, out string wErr))
+                        {
+                            SetFeedback(L.T($"Declared war on {gpm.GetPlayerDisplayName(targetPid)}!", $"{gpm.GetPlayerDisplayName(targetPid)} oyuncusuna savaş açıldı!"));
                             RefreshAllUI();
                         }
-                        else SetFeedback(r);
+                        else SetFeedback(wErr);
                     });
-                }
-                else if (!atWar && !allied)
-                {
-                    AddHubActionRow($"<b>{otherName}</b> ({statusTxt} | {extras})", L.T("Declare War", "Savaş Aç"), isPlanning, () =>
-                    {
-                        if (gpm.TryDeclareWar(other.playerId, out string r))
-                        {
-                            SetFeedback(L.T($"War declared on {otherName}!", $"{otherName} ülkesine savaş açıldı!"));
-                            RefreshAllUI();
-                        }
-                        else SetFeedback(r);
-                    });
-                }
-                else
-                {
-                    AddHubInfoBox($"<b>{otherName}</b> — {statusTxt} ({extras})");
-                }
             }
-        }
-
-        private void OpenTreatyComposer(TreatyComposerKind kind)
-        {
-            composerKind = kind;
-            compIncCeasefire = (kind == TreatyComposerKind.Ceasefire);
-            compIncAlliance = (kind == TreatyComposerKind.Alliance);
-            compIncAccess = (kind == TreatyComposerKind.MilitaryAccess);
-            compIncTrade = (kind == TreatyComposerKind.Trade);
-            RefreshCenterHub();
         }
 
         private static string GetResourceDisplayName(ResourceType res)
@@ -2207,23 +2020,6 @@ namespace ConquerorOfDimension.UI
             });
         }
 
-        private void AddConversionShortcutIfOwned(GamePhaseManager gpm, PlayerState local, string guildId,
-            ResourceType src, ResourceType dst, int baseSrcAmt, int dstAmt)
-        {
-            if (!local.HasBuildingAnywhere(guildId)) return;
-            int adjCost = local.GetAdjustedConversionCost(baseSrcAmt);
-            string label = $"{GetResourceDisplayName(src)} -> {GetResourceDisplayName(dst)} ({adjCost} -> {dstAmt})";
-            AddHubActionRow(label, L.T("Convert", "Çevir"), true, () =>
-            {
-                if (gpm.TryConvertResource(src, dst, baseSrcAmt, dstAmt, out string r))
-                {
-                    SetFeedback(label);
-                    RefreshCenterHub();
-                }
-                else SetFeedback(r);
-            }, dst);
-        }
-
         private void MoveStack(GamePhaseManager gpm, int idx, int delta)
         {
             if (selectedSettlement == null) return;
@@ -2250,10 +2046,28 @@ namespace ConquerorOfDimension.UI
             if (gpm.TryRecruitUnits(selectedSettlement, u, count, out string reason))
             {
                 string uName = L.Name(u.unitId, u.displayName);
-                SetFeedback(L.T($"Recruited {uName} x{count}.", $"{uName} x{count} üretildi."));
+                string msg = L.T($"Trained {count}x {uName} (sent to Army).", $"{count} tane {uName} üretildi (Orduya eklendi).");
+                SetFeedback(msg);
+                GameHUDController.Instance?.ShowStackedNotification(msg, new Color(0.18f, 0.38f, 0.22f, 0.94f), 3.5f);
                 RefreshAllUI();
             }
-            else SetFeedback(reason);
+            else
+            {
+                SetFeedback(reason);
+                GameHUDController.Instance?.ShowStackedNotification(reason, new Color(0.58f, 0.16f, 0.16f, 0.94f), 3.2f);
+            }
+        }
+
+        private static string[] GetRequiredBarracksForClass(UnitClass cls)
+        {
+            switch (cls)
+            {
+                case UnitClass.Infantry: return new[] { "infantry_barracks" };
+                case UnitClass.Ranged: return new[] { "archery_barracks" };
+                case UnitClass.Cavalry: return new[] { "cavalry_barracks", "horse_stable" };
+                case UnitClass.Machine: return new[] { "siege_workshop" };
+                default: return new string[0];
+            }
         }
 
         private void AddSubTabButton(string label, bool selected, UnityEngine.Events.UnityAction onClick)
@@ -2310,10 +2124,10 @@ namespace ConquerorOfDimension.UI
 
         private void AddLeftSectionHeader(string title)
         {
-            RectTransform bar = NotebookUITheme.CreatePanel("SecHdr", leftContent, NotebookUITheme.HeaderDark, false);
-            bar.gameObject.AddComponent<LayoutElement>().preferredHeight = 32f;
-            TextMeshProUGUI txt = NotebookUITheme.CreateText("Txt", bar, title, 14f, TextAlignmentOptions.MidlineLeft, Color.white, FontStyles.Bold);
-            NotebookUITheme.StretchFull(txt.rectTransform, 8f);
+            RectTransform bar = NotebookUITheme.CreatePanel("SecHdr", leftContent, NotebookUITheme.PanelMuted, false);
+            bar.gameObject.AddComponent<LayoutElement>().preferredHeight = 26f;
+            TextMeshProUGUI txt = NotebookUITheme.CreateText("Txt", bar, title, 13.5f, TextAlignmentOptions.MidlineLeft, NotebookUITheme.InkBlack, FontStyles.Bold);
+            NotebookUITheme.StretchFull(txt.rectTransform, 6f);
         }
 
         private void AddLeftInfoCard(string body, float height)

@@ -543,7 +543,8 @@ namespace ConquerorOfDimension.Visuals
         }
 
         /// <summary>
-        /// Ana menü ortasında gösterilmek üzere detaylı, büyük, önden görünüm Başkent kalesi piksel görseli.
+        /// Ana menü ortasında gösterilmek üzere detaylı, 3 kuleli önden görünüm Saray piksel görseli.
+        /// Orta kulenin üstünde Kral'ın çıkıp baktığı kemerli pencere yer alır.
         /// </summary>
         public static Sprite GetDetailedCapitalFrontSprite()
         {
@@ -552,95 +553,90 @@ namespace ConquerorOfDimension.Visuals
             const int w = 96, h = 96;
             Color32[] buf = CreateClearBuffer(w, h);
 
-            Color32 outline = new Color32(28, 28, 32, 255);
-            Color32 stoneDk = new Color32(128, 130, 138, 255);
-            Color32 stoneMd = new Color32(178, 180, 188, 255);
-            Color32 stoneHi = new Color32(216, 218, 224, 255);
-            Color32 roofDk = new Color32(138, 32, 32, 255);
-            Color32 roofMd = new Color32(184, 46, 46, 255);
-            Color32 roofHi = new Color32(214, 72, 68, 255);
-            Color32 gold = new Color32(236, 184, 42, 255);
+            Color32 outline = new Color32(28, 24, 22, 255);
+            Color32 stoneDk = new Color32(124, 126, 136, 255);
+            Color32 stoneMd = new Color32(178, 180, 190, 255);
+            Color32 stoneHi = new Color32(220, 222, 230, 255);
+            Color32 roofDk = new Color32(132, 30, 34, 255);
+            Color32 roofMd = new Color32(182, 46, 48, 255);
+            Color32 roofHi = new Color32(216, 76, 74, 255);
+            Color32 gold = new Color32(238, 188, 48, 255);
             Color32 woodDk = new Color32(92, 56, 30, 255);
-            Color32 woodMd = new Color32(134, 84, 46, 255);
-            Color32 winCol = new Color32(42, 46, 56, 255);
-            Color32 grass = new Color32(96, 148, 76, 255);
-            Color32 shadow = new Color32(68, 70, 78, 180);
+            Color32 woodMd = new Color32(138, 86, 46, 255);
+            Color32 winCol = new Color32(34, 38, 50, 255);
+            Color32 grass = new Color32(92, 148, 72, 255);
+            Color32 shadow = new Color32(64, 68, 76, 175);
 
-            // Zemin ve taş avlu
-            FillRect(buf, w, h, 4, 4, 88, 8, shadow);
-            FillRect(buf, w, h, 6, 6, 84, 6, grass);
-            FillRect(buf, w, h, 36, 6, 24, 6, stoneDk);
+            // Zemin
+            FillRect(buf, w, h, 8, 5, 80, 7, shadow);
+            FillRect(buf, w, h, 10, 7, 76, 5, grass);
+            FillRect(buf, w, h, 38, 7, 20, 5, stoneDk);
 
-            // Dış Sur Duvarı (önden görünüş)
-            FillRect(buf, w, h, 10, 10, 76, 24, outline);
-            FillRect(buf, w, h, 12, 12, 72, 20, stoneMd);
-            FillRect(buf, w, h, 12, 28, 72, 4, stoneHi);
-            FillRect(buf, w, h, 12, 12, 72, 3, stoneDk);
-            // Sur mazgalları
-            for (int bx = 10; bx < 84; bx += 6)
+            // Ana Saray Surları (sol ve sağ kanat)
+            FillRect(buf, w, h, 16, 11, 64, 24, outline);
+            FillRect(buf, w, h, 18, 13, 60, 20, stoneMd);
+            FillRect(buf, w, h, 18, 29, 60, 4, stoneHi);
+            FillRect(buf, w, h, 18, 13, 60, 3, stoneDk);
+            for (int bx = 18; bx < 76; bx += 6)
             {
-                FillRect(buf, w, h, bx, 34, 4, 4, outline);
-                FillRect(buf, w, h, bx + 1, 34, 2, 3, stoneHi);
+                FillRect(buf, w, h, bx, 35, 4, 4, outline);
+                FillRect(buf, w, h, bx + 1, 35, 2, 3, stoneHi);
             }
 
-            // Sağ ve Sol Dış Kuleler
-            void DrawTower(int tx, int ty, int tw, int th, int roofH, bool hasGoldBanner)
+            void DrawTower(int tx, int ty, int tw, int th, int roofH, bool goldFlag)
             {
                 FillRect(buf, w, h, tx, ty, tw, th, outline);
                 FillRect(buf, w, h, tx + 2, ty + 2, tw - 4, th - 4, stoneMd);
                 FillRect(buf, w, h, tx + 2, ty + 2, 3, th - 4, stoneHi);
                 FillRect(buf, w, h, tx + tw - 5, ty + 2, 3, th - 4, stoneDk);
 
-                // Kule mazgal çıkıntısı
-                FillRect(buf, w, h, tx - 1, ty + th - 2, tw + 2, 5, outline);
-                FillRect(buf, w, h, tx, ty + th - 1, tw, 3, stoneHi);
+                // Üst mazgal çıkıntısı
+                FillRect(buf, w, h, tx - 2, ty + th - 2, tw + 4, 5, outline);
+                FillRect(buf, w, h, tx - 1, ty + th - 1, tw + 2, 3, stoneHi);
 
-                // Sivri üçgen çatı
                 int cx = tx + tw / 2;
                 for (int ry = 0; ry < roofH; ry++)
                 {
-                    int halfW = Mathf.Max(1, Mathf.RoundToInt((1f - (float)ry / roofH) * (tw * 0.56f)));
+                    int halfW = Mathf.Max(1, Mathf.RoundToInt((1f - (float)ry / roofH) * (tw * 0.58f)));
                     FillRect(buf, w, h, cx - halfW - 1, ty + th + 3 + ry, halfW * 2 + 2, 1, outline);
                     FillRect(buf, w, h, cx - halfW, ty + th + 3 + ry, halfW * 2, 1, ry > roofH / 2 ? roofHi : roofMd);
                     if (halfW > 2) FillRect(buf, w, h, cx, ty + th + 3 + ry, halfW, 1, roofDk);
                 }
 
-                // Bayrak direği ve bayrak
                 int topY = ty + th + 3 + roofH;
-                FillRect(buf, w, h, cx, topY, 2, 10, outline);
-                FillRect(buf, w, h, cx + 2, topY + 5, 7, 4, hasGoldBanner ? gold : roofMd);
-                FillRect(buf, w, h, cx + 2, topY + 4, 7, 1, outline);
+                FillRect(buf, w, h, cx - 1, topY, 2, 11, outline);
+                FillRect(buf, w, h, cx + 1, topY + 6, 8, 4, goldFlag ? gold : roofMd);
+                FillRect(buf, w, h, cx + 1, topY + 5, 8, 1, outline);
             }
 
-            // Yan Kuleler (Sol & Sağ)
-            DrawTower(8, 10, 14, 34, 14, false);
-            DrawTower(74, 10, 14, 34, 14, false);
+            // 1) Sol Kule
+            DrawTower(14, 11, 16, 40, 14, false);
+            // 2) Sağ Kule
+            DrawTower(66, 11, 16, 40, 14, false);
+            // 3) Merkez Yüksek Saray Kulesi
+            DrawTower(34, 11, 28, 52, 18, true);
 
-            // İç Yan Kuleler
-            DrawTower(22, 18, 13, 38, 14, true);
-            DrawTower(61, 18, 13, 38, 14, true);
+            // Yan kule pencereleri
+            FillRect(buf, w, h, 20, 30, 4, 8, winCol);
+            FillRect(buf, w, h, 72, 30, 4, 8, winCol);
+            FillRect(buf, w, h, 20, 43, 4, 5, winCol);
+            FillRect(buf, w, h, 72, 43, 4, 5, winCol);
 
-            // Merkez Büyük Başkent Kalesi (Keep)
-            FillRect(buf, w, h, 34, 24, 28, 38, outline);
-            FillRect(buf, w, h, 36, 26, 24, 34, stoneHi);
-            FillRect(buf, w, h, 52, 26, 8, 34, stoneMd);
-            DrawTower(36, 24, 24, 40, 18, true);
+            // Merkez kule alt pencereler
+            FillRect(buf, w, h, 40, 34, 4, 8, winCol);
+            FillRect(buf, w, h, 52, 34, 4, 8, winCol);
 
-            // Pencereler
-            FillRect(buf, w, h, 13, 24, 4, 6, winCol);
-            FillRect(buf, w, h, 79, 24, 4, 6, winCol);
-            FillRect(buf, w, h, 27, 36, 3, 6, winCol);
-            FillRect(buf, w, h, 66, 36, 3, 6, winCol);
-            FillRect(buf, w, h, 42, 42, 4, 8, winCol);
-            FillRect(buf, w, h, 50, 42, 4, 8, winCol);
-            FillRect(buf, w, h, 46, 53, 4, 6, gold);
+            // Kral'ın çıkıp baktığı üst merkez büyük kemerli pencere / balkon
+            FillRect(buf, w, h, 42, 48, 12, 12, outline);
+            FillRect(buf, w, h, 44, 49, 8, 9, winCol);
+            FillRect(buf, w, h, 40, 47, 16, 2, gold); // Altın balkon korkuluğu
 
-            // Görkemli Kemerli Kapı
-            FillRect(buf, w, h, 40, 10, 16, 17, outline);
-            FillRect(buf, w, h, 42, 10, 12, 15, woodDk);
-            FillRect(buf, w, h, 44, 10, 8, 13, woodMd);
-            FillRect(buf, w, h, 47, 10, 2, 13, outline);
-            FillRect(buf, w, h, 41, 25, 14, 2, gold);
+            // Görkemli Kemerli Saray Kapısı
+            FillRect(buf, w, h, 39, 11, 18, 18, outline);
+            FillRect(buf, w, h, 41, 11, 14, 16, woodDk);
+            FillRect(buf, w, h, 43, 11, 10, 14, woodMd);
+            FillRect(buf, w, h, 47, 11, 2, 14, outline);
+            FillRect(buf, w, h, 40, 27, 16, 2, gold);
 
             detailedCapitalFrontSprite = ToPointSprite(buf, w, h, 48f);
             return detailedCapitalFrontSprite;

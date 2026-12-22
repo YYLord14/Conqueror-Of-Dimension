@@ -54,6 +54,41 @@ namespace ConquerorOfDimension.Simulation
     }
 
     [Serializable]
+    public class ActiveCeasefireEntry
+    {
+        public int playerAId;
+        public int playerBId;
+        public int remainingDays;
+
+        public bool Matches(int a, int b)
+        {
+            return (playerAId == a && playerBId == b) || (playerAId == b && playerBId == a);
+        }
+    }
+
+    [Serializable]
+    public class LiveTreatySession
+    {
+        public string sessionId;
+        public int playerAId;
+        public int playerBId;
+        public ResourceBundle offerFromA;
+        public ResourceBundle offerFromB;
+        public bool includeCeasefire;
+        public int ceasefireDays = 5;
+        public bool includeAlliance;
+        public bool includePeace;
+        public bool includeTribute;
+        public int tributePayerId;
+        public ResourceType tributeResource;
+        public int tributeDailyAmount;
+        public int tributeDays = 5;
+        public bool acceptedByA;
+        public bool acceptedByB;
+        public bool isActive;
+    }
+
+    [Serializable]
     public class BattleHistoryEntry
     {
         public int dayNumber;

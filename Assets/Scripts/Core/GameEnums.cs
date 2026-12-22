@@ -103,6 +103,7 @@ namespace ConquerorOfDimension
         HorizontalIsland8 = 0,
         KidneyCrescent12 = 1,
         TwinContinents16 = 2,
-        LargeLAndIslands24 = 3
+        LargeLAndIslands24 = 3,
+        TutorialIsland2 = 4
     }
 }

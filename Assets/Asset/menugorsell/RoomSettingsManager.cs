@@ -6,11 +6,13 @@ public class RoomSettings : MonoBehaviour
     public static RoomSettings Instance;
 
     [Header("Oda Ayarları")]
+    public bool isTutorialMode = false;
     public int selectedDimension = 2;
     [Range(2, 8)] public int maxPlayers = 2;
     public string allianceType = "Herkes Tek (FFA)";
     public AllianceMode allianceMode = AllianceMode.FreeForAll;
     public bool allowBetrayal = false;
+    public bool eliminateOnCapitalLoss = false;
     public int firstDayDurationInSeconds = 360; // İlk gün varsayılan 6 dk
     public int dayDurationInSeconds = 180;      // Kalan günler varsayılan 3 dk
 

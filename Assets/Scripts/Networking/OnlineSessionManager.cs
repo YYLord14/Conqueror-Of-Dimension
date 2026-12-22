@@ -489,6 +489,7 @@ namespace ConquerorOfDimension.Networking
                 { "maxPlayers", new DataObject(DataObject.VisibilityOptions.Member, s.maxPlayers.ToString()) },
                 { "allianceMode", new DataObject(DataObject.VisibilityOptions.Member, ((int)s.allianceMode).ToString()) },
                 { "allowBetrayal", new DataObject(DataObject.VisibilityOptions.Member, s.allowBetrayal ? "1" : "0") },
+                { "elimOnCap", new DataObject(DataObject.VisibilityOptions.Member, s.eliminateOnCapitalLoss ? "1" : "0") },
                 { "firstDayDuration", new DataObject(DataObject.VisibilityOptions.Member, s.firstDayDurationInSeconds.ToString()) },
                 { "dayDuration", new DataObject(DataObject.VisibilityOptions.Member, s.dayDurationInSeconds.ToString()) },
                 { "draftRegions", new DataObject(DataObject.VisibilityOptions.Member, s.regionsPerPlayerInDraft.ToString()) },
@@ -508,6 +509,7 @@ namespace ConquerorOfDimension.Networking
             s.maxPlayers = ReadInt(data, "maxPlayers", s.maxPlayers);
             s.allianceMode = (AllianceMode)ReadInt(data, "allianceMode", (int)s.allianceMode);
             s.allowBetrayal = ReadInt(data, "allowBetrayal", 0) == 1;
+            s.eliminateOnCapitalLoss = ReadInt(data, "elimOnCap", 0) == 1;
             s.firstDayDurationInSeconds = ReadInt(data, "firstDayDuration", s.firstDayDurationInSeconds);
             s.dayDurationInSeconds = ReadInt(data, "dayDuration", s.dayDurationInSeconds);
             s.regionsPerPlayerInDraft = ReadInt(data, "draftRegions", s.regionsPerPlayerInDraft);

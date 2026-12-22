@@ -14,7 +14,11 @@ namespace ConquerorOfDimension.UI
 {
     public class GameHUDController : MonoBehaviour
     {
+        public static GameHUDController Instance { get; private set; }
+
         private Canvas overlayCanvas;
+        private RectTransform resRowRect;
+        private readonly RectTransform[] resourceSlotRects = new RectTransform[5];
         private readonly TextMeshProUGUI[] resourceSlotTexts = new TextMeshProUGUI[5];
         private TextMeshProUGUI empireStatsLineText;
         private TextMeshProUGUI phaseText;
@@ -26,6 +30,20 @@ namespace ConquerorOfDimension.UI
         private TextMeshProUGUI battleHistoryLabel;
         private Button primaryPhaseButton;
         private TextMeshProUGUI primaryPhaseLabel;
+
+        // Üst üste biriken alt bildirimler (ör. birlik üretimi)
+        private RectTransform stackedToastContainer;
+        private struct StackedToastItem { public RectTransform rt; public float timer; }
+        private readonly List<StackedToastItem> stackedToasts = new List<StackedToastItem>();
+
+        public RectTransform GetResourceSlotRect(int index)
+        {
+            if (index >= 0 && index < resourceSlotRects.Length) return resourceSlotRects[index];
+            return null;
+        }
+        public RectTransform BattleHistoryButtonRect => battleHistoryButton != null ? battleHistoryButton.GetComponent<RectTransform>() : null;
+        public RectTransform PrimaryPhaseButtonRect => primaryPhaseButton != null ? primaryPhaseButton.GetComponent<RectTransform>() : null;
+        public bool IsHistoryModalOpen => battleHistoryPanel != null && battleHistoryPanel.gameObject.activeSelf;
 
         // Gelen Saldırı Uyarısı Şeridi
         private RectTransform warningBanner;
@@ -51,6 +69,7 @@ namespace ConquerorOfDimension.UI
         private TextMeshProUGUI escMusicLabel;
         private TextMeshProUGUI escSfxLabel;
         private TextMeshProUGUI escLangLabel;
+        private TextMeshProUGUI escControlsText;
         private TextMeshProUGUI escAboutText;
 
         // Tarihçe Modalı (Savaşlar + Anlaşmalar)
@@ -90,8 +109,14 @@ namespace ConquerorOfDimension.UI
         private readonly List<string> battleLogLines = new List<string>();
         private bool hideBattleViewerByUser = false;
 
+        private void Awake()
+        {
+            Instance = this;
+        }
+
         private void Start()
         {
+            Instance = this;
             BuildHUD();
 
             if (GamePhaseManager.Instance != null)
@@ -117,6 +142,7 @@ namespace ConquerorOfDimension.UI
 
         private void OnDestroy()
         {
+            if (Instance == this) Instance = null;
             if (GamePhaseManager.Instance != null)
             {
                 GamePhaseManager.Instance.OnPhaseChanged -= HandlePhaseChanged;
@@ -146,6 +172,8 @@ namespace ConquerorOfDimension.UI
                 if (toastTimer <= 0f && toastBanner != null)
                     toastBanner.gameObject.SetActive(false);
             }
+
+            UpdateStackedToasts(Time.unscaledDeltaTime);
         }
 
         private void BuildHUD()
@@ -192,8 +220,10 @@ namespace ConquerorOfDimension.UI
                 LayoutElement vle = valTxt.gameObject.AddComponent<LayoutElement>();
                 vle.flexibleWidth = 1f;
                 vle.preferredHeight = 22f;
+                resourceSlotRects[i] = slotGo.GetComponent<RectTransform>();
                 resourceSlotTexts[i] = valTxt;
             }
+            resRowRect = resRow;
 
             empireStatsLineText = NotebookUITheme.CreateText("EmpireStats", topBar, "",
                 13.5f, TextAlignmentOptions.MidlineLeft, NotebookUITheme.SlateGray, FontStyles.Bold);
@@ -244,6 +274,7 @@ namespace ConquerorOfDimension.UI
             BuildBattleScreen();
             BuildExtraPanels();
             BuildToastBanner();
+            BuildStackedToastContainer();
             BuildDraftHintBanner();
             BuildEscMenu();
         }
@@ -259,7 +290,74 @@ namespace ConquerorOfDimension.UI
 
             toastBannerText = NotebookUITheme.CreateText("ToastTxt", toastBanner, "", 32f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
             NotebookUITheme.StretchFull(toastBannerText.rectTransform, 12f);
+            Image toastImg = toastBanner.GetComponent<Image>();
+            if (toastImg != null) toastImg.raycastTarget = false;
             toastBanner.gameObject.SetActive(false);
+        }
+
+        private void BuildStackedToastContainer()
+        {
+            if (topBannerCanvas == null) topBannerCanvas = NotebookUITheme.EnsureOverlayCanvas("NotebookTopBannerCanvas", 80);
+            GameObject go = new GameObject("StackedToastContainer", typeof(RectTransform), typeof(VerticalLayoutGroup));
+            stackedToastContainer = go.GetComponent<RectTransform>();
+            stackedToastContainer.SetParent(topBannerCanvas.transform, false);
+            stackedToastContainer.anchorMin = new Vector2(0.30f, 0.085f);
+            stackedToastContainer.anchorMax = new Vector2(0.70f, 0.36f);
+            stackedToastContainer.offsetMin = Vector2.zero;
+            stackedToastContainer.offsetMax = Vector2.zero;
+
+            VerticalLayoutGroup vlg = go.GetComponent<VerticalLayoutGroup>();
+            vlg.childAlignment = TextAnchor.LowerCenter;
+            vlg.spacing = 6f;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = false;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+        }
+
+        public void ShowStackedNotification(string message, Color? bgColor = null, float duration = 3.2f)
+        {
+            if (stackedToastContainer == null) BuildStackedToastContainer();
+            if (stackedToastContainer == null) return;
+
+            while (stackedToasts.Count >= 5)
+            {
+                if (stackedToasts[0].rt != null) Destroy(stackedToasts[0].rt.gameObject);
+                stackedToasts.RemoveAt(0);
+            }
+
+            Color col = bgColor ?? new Color(0.18f, 0.13f, 0.09f, 0.94f);
+            RectTransform itemRt = NotebookUITheme.CreatePanel("StackedToast", stackedToastContainer, col, true, true);
+            Image itemImg = itemRt.GetComponent<Image>();
+            if (itemImg != null) itemImg.raycastTarget = false;
+            LayoutElement le = itemRt.gameObject.AddComponent<LayoutElement>();
+            le.preferredHeight = 40f;
+            le.minHeight = 36f;
+
+            TextMeshProUGUI txt = NotebookUITheme.CreateText("Txt", itemRt, message, 15.5f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+            NotebookUITheme.StretchFull(txt.rectTransform, 6f);
+
+            // Yeni bildirim üstte belirsin (önceki bildirim altta kalsın)
+            itemRt.SetAsFirstSibling();
+            stackedToasts.Add(new StackedToastItem { rt = itemRt, timer = duration });
+        }
+
+        private void UpdateStackedToasts(float dt)
+        {
+            for (int i = stackedToasts.Count - 1; i >= 0; i--)
+            {
+                StackedToastItem item = stackedToasts[i];
+                item.timer -= dt;
+                if (item.timer <= 0f || item.rt == null)
+                {
+                    if (item.rt != null) Destroy(item.rt.gameObject);
+                    stackedToasts.RemoveAt(i);
+                }
+                else
+                {
+                    stackedToasts[i] = item;
+                }
+            }
         }
 
         private void BuildDraftHintBanner()
@@ -272,6 +370,8 @@ namespace ConquerorOfDimension.UI
 
             draftHintBannerText = NotebookUITheme.CreateText("DraftHintTxt", draftHintBanner, "", 16f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
             NotebookUITheme.StretchFull(draftHintBannerText.rectTransform, 6f);
+            Image draftImg = draftHintBanner.GetComponent<Image>();
+            if (draftImg != null) draftImg.raycastTarget = false;
             draftHintBanner.gameObject.SetActive(false);
         }
 
@@ -532,8 +632,7 @@ namespace ConquerorOfDimension.UI
                     }
                     phaseText.text = L.T($"DAY {gpm.CurrentDay} ({mins:00}:{secs:00})  |  Ready: {readyCount}/{gpm.Players.Count}",
                         $"GÜN {gpm.CurrentDay} ({mins:00}:{secs:00})  |  Hazır: {readyCount}/{gpm.Players.Count}");
-                    hintText.text = L.T("Select settlement on left, open menu on right. (Enter: Chat)",
-                        "Soldan yerleşke seçin, sağdaki 5 menüyü açın. (Enter: Sohbet)");
+                    hintText.text = L.T("Enter: Chat | Esc: Menu", "Enter: Sohbet | Esc: Menü");
                     primaryPhaseButton.interactable = local != null && !local.isReady;
                     primaryPhaseLabel.text = (local != null && local.isReady)
                         ? L.T("Ready!", "Hazır!")
@@ -1244,23 +1343,23 @@ namespace ConquerorOfDimension.UI
             eRt.offsetMin = Vector2.zero;
             eRt.offsetMax = Vector2.zero;
 
-            // Ayarlar kutusu
+            // Ayarlar kutusu (Sol: Ses/Müzik/Dil, Sağ: Tuş Rehberi)
             escSettingsBox = NotebookUITheme.CreatePanel("EscSettingsBox", escMenuPanel, NotebookUITheme.PaperWhite, true, true);
-            escSettingsBox.anchorMin = new Vector2(0.32f, 0.20f);
-            escSettingsBox.anchorMax = new Vector2(0.68f, 0.80f);
+            escSettingsBox.anchorMin = new Vector2(0.18f, 0.16f);
+            escSettingsBox.anchorMax = new Vector2(0.82f, 0.84f);
             escSettingsBox.offsetMin = Vector2.zero;
             escSettingsBox.offsetMax = Vector2.zero;
 
-            TextMeshProUGUI sTitle = NotebookUITheme.CreateText("EscSetTitle", escSettingsBox, L.T("SETTINGS", "AYARLAR"), 21f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
-            sTitle.rectTransform.anchorMin = new Vector2(0.06f, 0.84f);
-            sTitle.rectTransform.anchorMax = new Vector2(0.94f, 0.95f);
+            TextMeshProUGUI sTitle = NotebookUITheme.CreateText("EscSetTitle", escSettingsBox, L.T("SETTINGS & CONTROLS", "AYARLAR VE TUŞLAR"), 21f, TextAlignmentOptions.Center, NotebookUITheme.InkBlack, FontStyles.Bold);
+            sTitle.rectTransform.anchorMin = new Vector2(0.04f, 0.86f);
+            sTitle.rectTransform.anchorMax = new Vector2(0.96f, 0.96f);
             sTitle.rectTransform.offsetMin = Vector2.zero;
             sTitle.rectTransform.offsetMax = Vector2.zero;
 
             float initMusic = BackgroundMusic.Instance != null ? BackgroundMusic.Instance.Volume : 0.6f;
             escMusicLabel = NotebookUITheme.CreateText("EscMusicLbl", escSettingsBox, "", 15f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
-            escMusicLabel.rectTransform.anchorMin = new Vector2(0.08f, 0.72f);
-            escMusicLabel.rectTransform.anchorMax = new Vector2(0.92f, 0.81f);
+            escMusicLabel.rectTransform.anchorMin = new Vector2(0.05f, 0.74f);
+            escMusicLabel.rectTransform.anchorMax = new Vector2(0.49f, 0.82f);
             escMusicLabel.rectTransform.offsetMin = Vector2.zero;
             escMusicLabel.rectTransform.offsetMax = Vector2.zero;
 
@@ -1270,15 +1369,15 @@ namespace ConquerorOfDimension.UI
                 RefreshEscMenuTexts();
             });
             RectTransform msRt = escMusicSlider.GetComponent<RectTransform>();
-            msRt.anchorMin = new Vector2(0.08f, 0.63f);
-            msRt.anchorMax = new Vector2(0.92f, 0.70f);
+            msRt.anchorMin = new Vector2(0.05f, 0.65f);
+            msRt.anchorMax = new Vector2(0.49f, 0.72f);
             msRt.offsetMin = Vector2.zero;
             msRt.offsetMax = Vector2.zero;
 
             float initSfx = NotebookSoundFX.Volume;
             escSfxLabel = NotebookUITheme.CreateText("EscSfxLbl", escSettingsBox, "", 15f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
-            escSfxLabel.rectTransform.anchorMin = new Vector2(0.08f, 0.51f);
-            escSfxLabel.rectTransform.anchorMax = new Vector2(0.92f, 0.60f);
+            escSfxLabel.rectTransform.anchorMin = new Vector2(0.05f, 0.53f);
+            escSfxLabel.rectTransform.anchorMax = new Vector2(0.49f, 0.61f);
             escSfxLabel.rectTransform.offsetMin = Vector2.zero;
             escSfxLabel.rectTransform.offsetMax = Vector2.zero;
 
@@ -1288,19 +1387,23 @@ namespace ConquerorOfDimension.UI
                 RefreshEscMenuTexts();
             });
             RectTransform ssRt = escSfxSlider.GetComponent<RectTransform>();
-            ssRt.anchorMin = new Vector2(0.08f, 0.42f);
-            ssRt.anchorMax = new Vector2(0.92f, 0.49f);
+            ssRt.anchorMin = new Vector2(0.05f, 0.44f);
+            ssRt.anchorMax = new Vector2(0.49f, 0.51f);
             ssRt.offsetMin = Vector2.zero;
             ssRt.offsetMax = Vector2.zero;
 
             escLangLabel = NotebookUITheme.CreateText("EscLangLbl", escSettingsBox, "", 15f, TextAlignmentOptions.MidlineLeft, style: FontStyles.Bold);
-            escLangLabel.rectTransform.anchorMin = new Vector2(0.08f, 0.30f);
-            escLangLabel.rectTransform.anchorMax = new Vector2(0.92f, 0.39f);
+            escLangLabel.rectTransform.anchorMin = new Vector2(0.05f, 0.32f);
+            escLangLabel.rectTransform.anchorMax = new Vector2(0.49f, 0.40f);
             escLangLabel.rectTransform.offsetMin = Vector2.zero;
             escLangLabel.rectTransform.offsetMax = Vector2.zero;
 
-            GameLanguage[] langs = { GameLanguage.Turkish, GameLanguage.English, GameLanguage.Spanish, GameLanguage.Portuguese, GameLanguage.Korean, GameLanguage.Japanese };
-            string[] langNames = { "TR", "EN", "ES", "PT", "KO", "JA" };
+            GameLanguage[] langs =
+            {
+                GameLanguage.Turkish, GameLanguage.English, GameLanguage.Spanish, GameLanguage.LatinAmericanSpanish,
+                GameLanguage.Portuguese, GameLanguage.BrazilianPortuguese, GameLanguage.Korean, GameLanguage.Japanese
+            };
+            string[] langNames = { "TR", "EN", "ES", "ES-LA", "PT", "PT-BR", "KO", "JA" };
             for (int i = 0; i < langs.Length; i++)
             {
                 GameLanguage captured = langs[i];
@@ -1308,14 +1411,26 @@ namespace ConquerorOfDimension.UI
                 {
                     L.SetLanguage(captured);
                     RefreshEscMenuTexts();
-                }, 13f);
+                }, 12.5f);
                 RectTransform lrt = lb.GetComponent<RectTransform>();
-                float x0 = 0.08f + i * 0.142f;
-                lrt.anchorMin = new Vector2(x0, 0.18f);
-                lrt.anchorMax = new Vector2(x0 + 0.13f, 0.28f);
+                int row = i / 4;
+                int col = i % 4;
+                float x0 = 0.05f + col * 0.112f;
+                float y0 = row == 0 ? 0.24f : 0.14f;
+                lrt.anchorMin = new Vector2(x0, y0);
+                lrt.anchorMax = new Vector2(x0 + 0.104f, y0 + 0.085f);
                 lrt.offsetMin = Vector2.zero;
                 lrt.offsetMax = Vector2.zero;
             }
+
+            RectTransform escCtrlBox = NotebookUITheme.CreatePanel("EscControlsBox", escSettingsBox, NotebookUITheme.CardSurface, true);
+            escCtrlBox.anchorMin = new Vector2(0.52f, 0.20f);
+            escCtrlBox.anchorMax = new Vector2(0.95f, 0.82f);
+            escCtrlBox.offsetMin = Vector2.zero;
+            escCtrlBox.offsetMax = Vector2.zero;
+
+            escControlsText = NotebookUITheme.CreateText("EscCtrlTxt", escCtrlBox, "", 13.5f, TextAlignmentOptions.TopLeft);
+            NotebookUITheme.StretchFull(escControlsText.rectTransform, 10f);
 
             Button setBackBtn = NotebookUITheme.CreateButton("EscSetBackBtn", escSettingsBox, L.T("Back", "Geri"), () =>
             {
@@ -1323,8 +1438,8 @@ namespace ConquerorOfDimension.UI
                 escMainBox.gameObject.SetActive(true);
             }, 15f);
             RectTransform sbRt = setBackBtn.GetComponent<RectTransform>();
-            sbRt.anchorMin = new Vector2(0.28f, 0.05f);
-            sbRt.anchorMax = new Vector2(0.72f, 0.14f);
+            sbRt.anchorMin = new Vector2(0.35f, 0.05f);
+            sbRt.anchorMax = new Vector2(0.65f, 0.14f);
             sbRt.offsetMin = Vector2.zero;
             sbRt.offsetMax = Vector2.zero;
             escSettingsBox.gameObject.SetActive(false);
@@ -1393,6 +1508,28 @@ namespace ConquerorOfDimension.UI
             if (escLangLabel != null)
             {
                 escLangLabel.text = L.T("Language:", "Dil Seçimi:");
+            }
+            if (escControlsText != null)
+            {
+                escControlsText.text = L.T(
+                    "<b>CONTROLS</b>\n" +
+                    "• <b>W/A/S/D</b> or Arrows: Move camera\n" +
+                    "• <b>Mouse Wheel</b>: Zoom in / out\n" +
+                    "• <b>Right/Middle Drag</b>: Pan map\n" +
+                    "• <b>Left Click / Double</b>: Select / Open or Demolish\n" +
+                    "• <b>R</b>: Rotate Harbor or Bridge\n" +
+                    "• <b>Enter</b>: Open chat / history / send\n" +
+                    "• <b>Tab</b>: Switch chat channel\n" +
+                    "• <b>Esc</b>: Menu / Cancel",
+                    "<b>TUŞLAR VE KONTROLLER</b>\n" +
+                    "• <b>W/A/S/D</b> veya Oklar: Kamera hareketi\n" +
+                    "• <b>Fare Tekerleği</b>: Yakınlaş / Uzaklaş\n" +
+                    "• <b>Sağ/Orta Sürükle</b>: Haritayı kaydır\n" +
+                    "• <b>Sol / Çift Tık</b>: Seç / İç görünüm veya Duvar yık\n" +
+                    "• <b>R</b>: Liman / Köprü döndür\n" +
+                    "• <b>Enter</b>: Sohbeti aç / geçmiş / gönder\n" +
+                    "• <b>Tab</b>: Sohbet kanalı değiştir\n" +
+                    "• <b>Esc</b>: Menü / İptal");
             }
             if (escAboutText != null)
             {

@@ -15,6 +15,7 @@ namespace ConquerorOfDimension.UI
 
         private RectTransform chatRoot;
         private RectTransform messagesBox;
+        private ScrollRect chatScrollRect;
         private TextMeshProUGUI messagesText;
         private RectTransform inputRow;
         private Button channelToggleBtn;
@@ -109,14 +110,69 @@ namespace ConquerorOfDimension.UI
             chatRoot.offsetMin = Vector2.zero;
             chatRoot.offsetMax = Vector2.zero;
 
-            messagesBox = NotebookUITheme.CreatePanel("ChatMessages", chatRoot, new Color(0f, 0f, 0f, 0f), false, false);
+            messagesBox = NotebookUITheme.CreatePanel("ChatMessages", chatRoot, new Color(0.95f, 0.91f, 0.82f, 0.90f), true, false);
             messagesBox.anchorMin = new Vector2(0f, 0.24f);
             messagesBox.anchorMax = new Vector2(1f, 1f);
             messagesBox.offsetMin = Vector2.zero;
             messagesBox.offsetMax = Vector2.zero;
 
-            messagesText = NotebookUITheme.CreateText("MsgTxt", messagesBox, "", 14.5f, TextAlignmentOptions.BottomLeft, NotebookUITheme.InkBlack, FontStyles.Bold);
-            NotebookUITheme.StretchFull(messagesText.rectTransform, 8f);
+            // ScrollRect + Viewport + Content + Scrollbar
+            GameObject vpGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D), typeof(Image));
+            RectTransform vpRt = vpGo.GetComponent<RectTransform>();
+            vpRt.SetParent(messagesBox, false);
+            vpRt.anchorMin = new Vector2(0.01f, 0.03f);
+            vpRt.anchorMax = new Vector2(0.94f, 0.97f);
+            vpRt.offsetMin = Vector2.zero;
+            vpRt.offsetMax = Vector2.zero;
+            vpGo.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.01f);
+
+            GameObject contentGo = new GameObject("Content", typeof(RectTransform), typeof(ContentSizeFitter));
+            RectTransform contentRt = contentGo.GetComponent<RectTransform>();
+            contentRt.SetParent(vpRt, false);
+            contentRt.anchorMin = new Vector2(0f, 0f);
+            contentRt.anchorMax = new Vector2(1f, 0f);
+            contentRt.pivot = new Vector2(0.5f, 0f);
+            contentRt.offsetMin = Vector2.zero;
+            contentRt.offsetMax = Vector2.zero;
+            ContentSizeFitter csf = contentGo.GetComponent<ContentSizeFitter>();
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            messagesText = NotebookUITheme.CreateText("MsgTxt", contentRt, "", 14f, TextAlignmentOptions.BottomLeft, NotebookUITheme.InkBlack, FontStyles.Bold);
+            NotebookUITheme.StretchFull(messagesText.rectTransform, 6f);
+            ContentSizeFitter tCsf = messagesText.gameObject.AddComponent<ContentSizeFitter>();
+            tCsf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            // Sağ kenar kaydırma çubuğu (Scrollbar)
+            GameObject sbGo = new GameObject("ChatScrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+            RectTransform sbRt = sbGo.GetComponent<RectTransform>();
+            sbRt.SetParent(messagesBox, false);
+            sbRt.anchorMin = new Vector2(0.95f, 0.04f);
+            sbRt.anchorMax = new Vector2(0.99f, 0.96f);
+            sbRt.offsetMin = Vector2.zero;
+            sbRt.offsetMax = Vector2.zero;
+            sbGo.GetComponent<Image>().color = new Color(0.25f, 0.18f, 0.12f, 0.35f);
+
+            GameObject handleGo = new GameObject("Handle", typeof(RectTransform), typeof(Image));
+            RectTransform handleRt = handleGo.GetComponent<RectTransform>();
+            handleRt.SetParent(sbRt, false);
+            NotebookUITheme.StretchFull(handleRt, 1f);
+            Image handleImg = handleGo.GetComponent<Image>();
+            handleImg.color = NotebookUITheme.ButtonSelected;
+
+            Scrollbar sb = sbGo.GetComponent<Scrollbar>();
+            sb.direction = Scrollbar.Direction.BottomToTop;
+            sb.handleRect = handleRt;
+            sb.targetGraphic = handleImg;
+
+            chatScrollRect = messagesBox.gameObject.AddComponent<ScrollRect>();
+            chatScrollRect.horizontal = false;
+            chatScrollRect.vertical = true;
+            chatScrollRect.movementType = ScrollRect.MovementType.Clamped;
+            chatScrollRect.scrollSensitivity = 28f;
+            chatScrollRect.viewport = vpRt;
+            chatScrollRect.content = contentRt;
+            chatScrollRect.verticalScrollbar = sb;
+            chatScrollRect.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
 
             inputRow = NotebookUITheme.CreatePanel("ChatInputRow", chatRoot, new Color(0.97f, 0.96f, 0.92f, 0.65f), true, false);
             inputRow.anchorMin = new Vector2(0f, 0f);
@@ -154,6 +210,11 @@ namespace ConquerorOfDimension.UI
             messagesBox.gameObject.SetActive(true);
             inputRow.gameObject.SetActive(true);
             RefreshChannelUI();
+            if (chatScrollRect != null)
+            {
+                Canvas.ForceUpdateCanvases();
+                chatScrollRect.verticalNormalizedPosition = 0f;
+            }
             chatInput.text = string.Empty;
             chatInput.Select();
             chatInput.ActivateInputField();
@@ -242,13 +303,18 @@ namespace ConquerorOfDimension.UI
             }
 
             string chTag = teamOnly ? $"<color=#2E5B88>[{L.T("TEAM", "TAKIM")}]</color>" : $"[{L.T("ALL", "GENEL")}]";
-            string senderTag = $"{L.T("P", "O")}{senderPlayerId + 1}";
-            chatHistory.Add($"{chTag} <b>{senderTag}:</b> {message}");
-            if (chatHistory.Count > 12) chatHistory.RemoveAt(0);
+            string senderTag = gpm != null ? gpm.GetColoredPlayerName(senderPlayerId) : $"{L.T("P", "O")}{senderPlayerId + 1}";
+            chatHistory.Add($"{chTag} {senderTag}: {message}");
+            if (chatHistory.Count > 100) chatHistory.RemoveAt(0);
 
             if (messagesText != null)
             {
                 messagesText.text = string.Join("\n", chatHistory);
+                if (chatScrollRect != null)
+                {
+                    Canvas.ForceUpdateCanvases();
+                    chatScrollRect.verticalNormalizedPosition = 0f;
+                }
             }
 
             if (messagesBox != null)

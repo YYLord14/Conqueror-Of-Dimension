@@ -152,6 +152,9 @@ namespace ConquerorOfDimension.Visuals
                 case MapPreset.LargeLAndIslands24:
                     regionNames = GenerateLargeLAndIslands24(grid);
                     break;
+                case MapPreset.TutorialIsland2:
+                    regionNames = GenerateTutorialIsland2(grid);
+                    break;
                 case MapPreset.TwinContinents16:
                 default:
                     regionNames = GenerateClassicTwinContinents16(grid);
@@ -177,6 +180,38 @@ namespace ConquerorOfDimension.Visuals
                 }
             }
             return regions;
+        }
+
+        // ==================== ÖĞRETİCİ HARİTASI: 2 BÖLGELİ ADA ====================
+        private static string[] GenerateTutorialIsland2(WorldGridMap grid)
+        {
+            for (int y = 6; y < GridHeight - 6; y++)
+            {
+                for (int x = 14; x < GridWidth - 14; x++)
+                {
+                    float noise = (Mathf.PerlinNoise(x * 0.12f + 1.7f, y * 0.12f + 4.3f) - 0.5f) * 0.25f;
+                    float westLobe = EllipseDist(x, y, 28f, 23f, 15.5f, 12.5f);
+                    float eastLobe = EllipseDist(x, y, 48f, 23f, 15.5f, 12.5f);
+                    if (Mathf.Min(westLobe, eastLobe) + noise < 1.0f)
+                    {
+                        grid.SetTerrain(x, y, TileTerrain.Land);
+                    }
+                }
+            }
+            SmoothCoastlineProtrusions(grid);
+
+            Vector2[] seeds =
+            {
+                new Vector2(26f, 23f),
+                new Vector2(50f, 23f)
+            };
+            AssignBySeeds(grid, seeds, 0);
+
+            return new[]
+            {
+                L.T("Westvale", "Batı Ovası"),
+                L.T("Eastcrest", "Doğu Tepesi")
+            };
         }
 
         // ==================== HARİTA 1: 2-4 KİŞİLİK YATAY TEK ADA (8 PARÇA) ====================
